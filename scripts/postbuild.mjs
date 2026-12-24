@@ -1,5 +1,6 @@
-// Strips files the Sites uploader refuses (hidden files and source maps)
-// from the build output, so `deploy.json` can point straight at dist/.
+// Strips hidden files the Sites uploader refuses from the build output.
+// Worker source maps stay so Wrangler can upload them for server-side stack
+// traces (Cloudflare does not serve them as public assets).
 import { readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 function clean(dir) {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name)
-    if (name.startsWith('.') || name.endsWith('.map')) {
+    if (name.startsWith('.')) {
       rmSync(path, { recursive: true, force: true })
       continue
     }

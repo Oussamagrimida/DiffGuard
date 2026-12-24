@@ -346,7 +346,58 @@ Pull requests and Checks are not requested yet; they are added only when the
 feature that needs them is built. See `docs/architecture.md` for the permission
 matrix and App settings.
 
-## Deploy with Freebuff Sites
+## Production on Cloudflare
 
-`deploy.json` already points at the build output. After `bun run build`, deploy
-it with the `sites_deploy` tool (or the Sites API) from this directory.
+Production Worker: `diffguard`
+Production URL: <https://diffguard.oussamagrimida1970.workers.dev>
+D1 database: `diffguard` (`cc513385-caa5-4e21-92f7-d9b6613fd5f0`), binding `DB`.
+
+Build and deploy:
+
+```sh
+bun run build
+bunx wrangler deploy
+```
+
+`bun run build` keeps Worker source maps so Wrangler can upload them for
+server-side stack traces. Do not commit `.dev.vars`, `.wrangler`, `dist` or
+`.env` files.
+
+Production secrets (set with `wrangler secret put <NAME> --name diffguard`):
+`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_OAUTH_REDIRECT_URI`,
+`GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY`,
+`GITHUB_WEBHOOK_SECRET`, `ACTION_RESULT_TOKEN`. `ACTION_RESULT_TOKEN` is the
+master encryption key for repository Action credentials. Changing it makes
+existing credentials undecryptable; rotate every credential after a change.
+
+Production GitHub URLs:
+
+- OAuth App homepage: `https://diffguard.oussamagrimida1970.workers.dev`
+- OAuth App authorization callback URL:
+  `https://diffguard.oussamagrimida1970.workers.dev/api/v1/auth/github/callback`
+- GitHub App homepage: `https://diffguard.oussamagrimida1970.workers.dev`
+- GitHub App setup URL:
+  `https://diffguard.oussamagrimida1970.workers.dev/api/v1/github/setup`
+- GitHub App webhook URL:
+  `https://diffguard.oussamagrimida1970.workers.dev/api/v1/webhooks/github`
+
+Keep GitHub App permissions at Metadata read-only and Actions read-only, with
+Installation, Installation repositories and Workflow run events.
+
+Migrations:
+
+```sh
+bunx wrangler d1 migrations list diffguard --remote
+# Back up first: bunx wrangler d1 export diffguard --remote --output backup.sql
+bunx wrangler d1 migrations apply diffguard --remote
+```
+
+Rollback: run `bunx wrangler deployments list --name diffguard`, then
+`bunx wrangler rollback --name diffguard <version-id>`. Rollback changes Worker
+code only. Migrations `0004` to `0007` are additive; do not drop tables or
+revert data to roll back code. To restore data, import the D1 export with
+`bunx wrangler d1 execute diffguard --remote --file backup.sql` only after a
+review, because the import overwrites existing rows.
+
+`deploy.json` remains for Freebuff Sites uploads (`bun run build`, then the
+`sites_deploy` tool). It is separate from the Cloudflare Worker deployment.

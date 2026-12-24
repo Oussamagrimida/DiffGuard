@@ -161,10 +161,12 @@ export const faq = {
 
 export const cta = {
   title: 'Review the change. Verify the fix.',
-  description: 'Join the early access list and connect your repositories when the GitHub App opens.',
-  placeholder: 'you@company.com',
-  button: 'Get early access',
-  success: 'Demo complete. Address is not saved and no email was sent.',
+  description: 'Sign in with GitHub, install the DiffGuard GitHub App and connect your first repository. DiffGuard is free for now.',
+  button: 'Start for free',
+  primaryHref: '/signup',
+  secondaryLabel: 'Sign in',
+  secondaryHref: '/login',
+  note: 'Free for now. No plans, no card and no paid tiers.',
 }
 
 export const auth = {

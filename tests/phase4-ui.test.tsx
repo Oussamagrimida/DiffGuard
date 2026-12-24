@@ -13,6 +13,7 @@ import { SettingsView } from '../src/dashboard/Settings'
 import { TeamViewForTest } from '../src/dashboard/Team'
 import { WorkspaceSwitcher } from '../src/dashboard/WorkspaceSwitcher'
 import { Pricing } from '../src/sections/Pricing'
+import { Cta } from '../src/sections/Cta'
 import { SessionContext, type Me, type SessionValue } from '../src/lib/session'
 
 const me: Me = {
@@ -41,6 +42,18 @@ function withSession(node: ReactNode, status: SessionValue['status'] = 'ready', 
   }
   return renderToStaticMarkup(<SessionContext.Provider value={value}>{node}</SessionContext.Provider>)
 }
+
+test('closing call to action offers free signup instead of a waitlist demo form', () => {
+  const html = renderToStaticMarkup(<Cta />)
+  expect(html).toContain('Review the change. Verify the fix.')
+  expect(html).toContain('Start for free')
+  expect(html).toContain('href="/signup"')
+  expect(html).toContain('href="/login"')
+  expect(html).toContain('Free for now. No plans, no card and no paid tiers.')
+  expect(html).not.toContain('early access')
+  expect(html).not.toContain('Demo form')
+  expect(html).not.toContain('type="email"')
+})
 
 test('pricing page shows a free product with no paid tiers or billing wording', () => {
   const html = renderToStaticMarkup(<Pricing />)
