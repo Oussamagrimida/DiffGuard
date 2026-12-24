@@ -1,0 +1,38 @@
+# Copy this file to .dev.vars for local work. Do not commit real values.
+
+# GitHub OAuth app (sign-in). Create one at https://github.com/settings/developers.
+# Authorization callback URL:
+#   Local:      http://127.0.0.1:5173/api/v1/auth/github/callback
+#   Production: https://<your-domain>/api/v1/auth/github/callback
+# GitHub OAuth sign-in and the GitHub App are two separate integrations.
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+# Optional. Set this only if the callback URL does not match the request origin.
+GITHUB_OAUTH_REDIRECT_URI=
+
+# GitHub App (installations, repository sync, webhooks).
+# Create one at https://github.com/settings/apps.
+# Setup URL:   https://<your-domain>/api/v1/github/setup
+#              Local: http://127.0.0.1:5173/api/v1/github/setup
+# Webhook URL: https://<your-domain>/api/v1/webhooks/github
+#              Local webhooks need a public tunnel to the local server.
+# Permissions: Metadata read-only. Events: Installation, Installation repositories.
+GITHUB_APP_ID=
+# Paste the private key as ONE quoted line with \n between lines. Example:
+#   GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----"
+# Do not paste a raw multi-line value: the .dev.vars loader reads only the first line.
+# Both PKCS#1 ("BEGIN RSA PRIVATE KEY") and PKCS#8 ("BEGIN PRIVATE KEY") work.
+GITHUB_APP_PRIVATE_KEY=
+# The app slug from the App settings URL: https://github.com/settings/apps/<slug>
+GITHUB_APP_SLUG=
+GITHUB_WEBHOOK_SECRET=
+
+# Phase 2 finalization: server-only master key for repository Action credentials.
+# Each connected repository gets its own credential. The browser generates the
+# credential secret and the server stores only an AES-GCM ciphertext encrypted
+# with a key derived from this master value. This value is NOT given to the
+# Action and is never sent to customers or the frontend. Leave it empty to
+# disable credential creation and result ingestion (503). Changing it makes
+# existing repository credentials undecryptable; rotate every credential after
+# a master-key change.
+ACTION_RESULT_TOKEN=

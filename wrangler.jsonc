@@ -1,0 +1,23 @@
+
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "diffguard",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-09-29",
+  "assets": {
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  "observability": {
+    "enabled": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "diffguard",
+      "database_id": "cc513385-caa5-4e21-92f7-d9b6613fd5f0",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
