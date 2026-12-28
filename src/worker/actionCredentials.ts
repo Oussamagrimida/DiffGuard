@@ -151,16 +151,16 @@ async function findRepositoryForCredential(
   db: D1Database,
   workspaceId: string,
   repositoryId: string,
-): Promise<{ id: string; status: string; installation_status: string } | null> {
+): Promise<{ id: string; status: string; installation_status: string; workspace_linked: number } | null> {
   return db
     .prepare(
-      `SELECT r.id, r.status, i.status AS installation_status
+      `SELECT r.id, r.status, i.status AS installation_status, i.workspace_linked AS workspace_linked
        FROM repositories r
        JOIN github_installations i ON i.id = r.installation_id
        WHERE r.id = ? AND r.workspace_id = ?`,
     )
     .bind(repositoryId, workspaceId)
-    .first<{ id: string; status: string; installation_status: string }>()
+    .first<{ id: string; status: string; installation_status: string; workspace_linked: number }>()
 }
 
 export async function getActionCredentialState(
@@ -219,7 +219,11 @@ export async function createOrRotateActionCredential(
   if (!repository) {
     throw new ActionCredentialError('not_found', 'Repository not found.', 404)
   }
-  if (repository.status !== 'active' || repository.installation_status !== 'active') {
+  if (
+    repository.status !== 'active' ||
+    repository.installation_status !== 'active' ||
+    repository.workspace_linked !== 1
+  ) {
     throw new ActionCredentialError(
       'repository_inactive',
       'Connect the repository and its GitHub App installation before creating a credential.',
@@ -253,6 +257,14 @@ export async function createOrRotateActionCredential(
         params.userId,
         now,
       ),
+    // A new token value means the DIFFGUARD_ACTION_TOKEN secret must be
+    // updated and confirmed again. No secret value is stored here.
+    db
+      .prepare(
+        `DELETE FROM onboarding_confirmations
+         WHERE workspace_id = ? AND repository_id = ? AND step_key = 'actions_secrets'`,
+      )
+      .bind(params.workspaceId, params.repositoryId),
   ])
   return getActionCredentialState(db, params.workspaceId, params.repositoryId)
 }
@@ -267,14 +279,21 @@ export async function revokeActionCredential(
     throw new ActionCredentialError('not_found', 'Repository not found.', 404)
   }
   const now = new Date().toISOString()
-  await db
-    .prepare(
-      `UPDATE action_credentials
-       SET status = 'revoked', revoked_at = ?
-       WHERE workspace_id = ? AND repository_id = ? AND status = 'active'`,
-    )
-    .bind(now, params.workspaceId, params.repositoryId)
-    .run()
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE action_credentials
+         SET status = 'revoked', revoked_at = ?
+         WHERE workspace_id = ? AND repository_id = ? AND status = 'active'`,
+      )
+      .bind(now, params.workspaceId, params.repositoryId),
+    db
+      .prepare(
+        `DELETE FROM onboarding_confirmations
+         WHERE workspace_id = ? AND repository_id = ? AND step_key = 'actions_secrets'`,
+      )
+      .bind(params.workspaceId, params.repositoryId),
+  ])
   return getActionCredentialState(db, params.workspaceId, params.repositoryId)
 }
 

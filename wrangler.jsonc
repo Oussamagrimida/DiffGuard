@@ -19,5 +19,32 @@
       "database_id": "cc513385-caa5-4e21-92f7-d9b6613fd5f0",
       "migrations_dir": "migrations"
     }
+  ],
+  "ratelimits": [
+    {
+      "name": "RL_WEBHOOK_INVALID",
+      "namespace_id": "1001",
+      "simple": { "limit": 30, "period": 60 }
+    },
+    {
+      "name": "RL_ACTION_ABUSE",
+      "namespace_id": "1002",
+      "simple": { "limit": 30, "period": 60 }
+    },
+    {
+      "name": "RL_ACTION_VERIFIED",
+      "namespace_id": "1003",
+      "simple": { "limit": 120, "period": 60 }
+    },
+    {
+      "name": "RL_INVITE_TOKEN",
+      "namespace_id": "1004",
+      "simple": { "limit": 20, "period": 60 }
+    },
+    {
+      "name": "RL_SENSITIVE_MUTATION",
+      "namespace_id": "1005",
+      "simple": { "limit": 20, "period": 60 }
+    }
   ]
 }

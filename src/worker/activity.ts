@@ -170,12 +170,21 @@ export async function getWorkspaceActivity(
   const [last30Days, allTime, connectedRepositories, activeCredentials] = await Promise.all([
     bucket(db, workspaceId, cutoff),
     bucket(db, workspaceId, null),
-    count(db, "SELECT COUNT(*) AS n FROM repositories WHERE workspace_id = ? AND status = 'active'", workspaceId),
+    count(
+      db,
+      `SELECT COUNT(*) AS n FROM repositories r
+       JOIN github_installations i ON i.id = r.installation_id
+       WHERE r.workspace_id = ? AND r.status = 'active'
+         AND i.workspace_linked = 1 AND i.status <> 'removed'`,
+      workspaceId,
+    ),
     count(
       db,
       `SELECT COUNT(*) AS n FROM action_credentials c
        JOIN repositories r ON r.id = c.repository_id
-       WHERE c.workspace_id = ? AND c.status = 'active' AND r.workspace_id = ? AND r.status = 'active'`,
+       JOIN github_installations i ON i.id = r.installation_id
+       WHERE c.workspace_id = ? AND c.status = 'active' AND r.workspace_id = ? AND r.status = 'active'
+         AND i.workspace_linked = 1 AND i.status <> 'removed'`,
       workspaceId,
       workspaceId,
     ),

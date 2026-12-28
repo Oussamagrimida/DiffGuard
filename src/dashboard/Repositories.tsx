@@ -14,10 +14,14 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { Button } from '../components/Button'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { Input } from '../components/ui/Field'
 import { dashboard, repositorySetupUi } from '../content'
 import { workflowExample } from './Onboarding'
 import { ApiError, apiRequest, apiPost } from '../lib/api'
 import { cx } from '../lib/cx'
+import { useFocusTrap } from '../lib/focusTrap'
 
 export type ApiActionCredential = {
   credentialId: string
@@ -40,6 +44,7 @@ export type RepositorySetupState = {
 
 export type RepositoryLinks = {
   github: string
+  pulls?: string
   actions: string
   settings: string
   workflowSecrets: string
@@ -53,24 +58,52 @@ export type ApiRepository = {
   defaultBranch: string | null
   private: boolean
   status: 'active' | 'disconnected' | 'removed'
+  githubAccess?: 'granted' | 'removed'
+  connectionState?: 'connected' | 'disconnected'
+  available?: boolean
+  githubRemovedAt?: string | null
   autofixEnabled: boolean
   actionCredential: ApiActionCredential | null
   setup?: RepositorySetupState
   links?: RepositoryLinks
 }
 
+export type RepositoryReviewSummary = {
+  id: string
+  state: 'queued' | 'running' | 'completed' | 'failed'
+  headSha: string
+  summary: string | null
+  errorMessage: string | null
+  createdAt: string
+  updatedAt: string
+  pullRequest: { number: number; title: string; url: string }
+  repository: { id: string; owner: string; name: string }
+  workflowRun: { runId: number; status: string; conclusion: string | null; url: string | null } | null
+  findingsCount: number
+}
+
+type PendingConfirm =
+  | { kind: 'repo'; repo: ApiRepository }
+  | { kind: 'installation'; installation: ApiInstallation }
+  | { kind: 'revoke'; repo: ApiRepository }
+  | null
+
 export type ApiInstallation = {
   id: string
   installationId: number
   status: 'active' | 'suspended' | 'removed'
+  workspaceLinked?: boolean
   accountLogin: string | null
   accountType: string | null
   repositorySelection: string | null
   lastSyncedAt: string | null
   suspendedAt: string | null
+  syncState?: 'idle' | 'synced' | 'failed'
+  syncError?: string | null
   createdAt: string
   updatedAt: string
   repositories: ApiRepository[]
+  inactiveRepositories?: ApiRepository[]
 }
 
 export type InstallationResponse = {
@@ -116,11 +149,17 @@ function generateCredentialSecret(): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-// GitHub's installation settings URL for this exact installation id. Nothing
-// is built when the id is missing or invalid.
-function githubInstallationUrl(installationId: number): string | null {
-  if (!Number.isSafeInteger(installationId) || installationId <= 0) return null
-  return `https://github.com/settings/installations/${installationId}`
+// GitHub's installation settings URL for this exact installation id. Personal
+// accounts use /settings/installations/<id>; organizations use the
+// organization settings path. Nothing is built without a valid id.
+function githubInstallationUrl(
+  installation: Pick<ApiInstallation, 'installationId' | 'accountLogin' | 'accountType'>,
+): string | null {
+  if (!Number.isSafeInteger(installation.installationId) || installation.installationId <= 0) return null
+  if (installation.accountType === 'Organization' && installation.accountLogin) {
+    return `https://github.com/organizations/${encodeURIComponent(installation.accountLogin)}/settings/installations/${installation.installationId}`
+  }
+  return `https://github.com/settings/installations/${installation.installationId}`
 }
 
 function GitHubMark({ className }: { className?: string }) {
@@ -217,6 +256,7 @@ type InstallationCardProps = {
   busyKey: string | null
   onSync: (installation: ApiInstallation) => void
   onDisconnect: (installation: ApiInstallation) => void
+  onConnect: (repo: ApiRepository) => void
 }
 
 function InstallationCard({
@@ -226,9 +266,11 @@ function InstallationCard({
   busyKey,
   onSync,
   onDisconnect,
+  onConnect,
 }: InstallationCardProps) {
-  const settingsUrl = githubInstallationUrl(installation.installationId)
+  const settingsUrl = githubInstallationUrl(installation)
   const connectedCount = installation.repositories.length
+  const inactive = installation.inactiveRepositories ?? []
   const syncing = busyKey === `sync:${installation.id}`
   const disconnecting = busyKey === `disconnect:${installation.id}`
   const canSync = canManage && appConfigured && installation.status === 'active' && busyKey === null
@@ -285,12 +327,23 @@ function InstallationCard({
         </p>
         <p className="text-[12px] text-faint">
           {installation.status === 'active'
-            ? copy.syncReady
+            ? installation.syncState === 'failed'
+              ? copy.syncStateFailed
+              : installation.syncState === 'idle'
+                ? copy.syncStateIdle
+                : copy.syncStateSynced
             : installation.status === 'suspended'
               ? copy.syncSuspended
               : copy.syncRemoved}
         </p>
       </div>
+
+      {installation.status === 'active' && installation.syncState === 'failed' ? (
+        <p className="mt-3 flex items-start gap-2 rounded-control bg-accent-2/[0.06] px-3.5 py-2.5 text-[13px] leading-relaxed text-accent-2">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+          {installation.syncError ?? copy.syncErrorSafety}
+        </p>
+      ) : null}
 
       {installation.status === 'active' && connectedCount === 0 ? (
         <p className="mt-3 text-[13px] leading-relaxed text-muted">{copy.zeroRepositories}</p>
@@ -333,6 +386,67 @@ function InstallationCard({
       </div>
       {canManage ? <p className="mt-2.5 text-[12px] leading-relaxed text-faint">{copy.disconnectHint}</p> : null}
 
+      {inactive.length > 0 ? (
+        <div className="mt-5 border-t border-line pt-4">
+          <h4 className="text-[13px] font-medium text-fg">{copy.inactiveTitle}</h4>
+          <p className="mt-1 max-w-2xl text-[12px] leading-relaxed text-muted">{copy.inactiveText}</p>
+          <ul className="mt-3 flex flex-col gap-2">
+            {inactive.map((repo) => {
+              const repoBusy = busyKey === `repo:${repo.id}` || busyKey === `connect:${repo.id}`
+              const canConnect = canManage && installation.status === 'active' && repo.status === 'disconnected'
+              return (
+                <li
+                  key={repo.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-white/[0.02] px-3.5 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-medium text-fg">
+                      {repo.owner}/{repo.name}
+                    </p>
+                    <p className="mt-1 text-[12px] leading-relaxed text-faint">
+                      {repo.status === 'removed' ? copy.removedRepoHint : copy.disconnectedRepoHint}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <span
+                      className={cx(
+                        'rounded-[8px] px-2 py-0.5 text-[11px] font-medium',
+                        repo.status === 'removed'
+                          ? 'bg-accent-2/10 text-accent-2'
+                          : 'bg-white/[0.06] text-muted',
+                      )}
+                    >
+                      {repo.status === 'removed' ? copy.removedBadge : copy.disconnectedBadge}
+                    </span>
+                    {canConnect ? (
+                      <button
+                        type="button"
+                        onClick={() => onConnect(repo)}
+                        disabled={repoBusy || busyKey !== null}
+                        className="inline-flex h-9 items-center gap-2 rounded-control bg-white/[0.06] px-3 text-[12px] font-medium text-fg transition-colors hover:bg-white/[0.1] disabled:opacity-50"
+                      >
+                        {repoBusy ? copy.connecting : copy.connectCta}
+                      </button>
+                    ) : null}
+                    {repo.status === 'removed' && settingsUrl ? (
+                      <a
+                        href={settingsUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-control bg-white/[0.06] px-3 text-[12px] font-medium text-fg transition-colors hover:bg-white/[0.1]"
+                      >
+                        {copy.manageAccessCta}
+                        <ExternalLink className="size-3" />
+                      </a>
+                    ) : null}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ) : null}
+
       {settingsUrl ? (
         <div className="mt-5 border-t border-line pt-4">
           <h4 className="text-[13px] font-medium text-fg">{copy.uninstallTitle}</h4>
@@ -352,6 +466,90 @@ function InstallationCard({
   )
 }
 
+// One-time credential display. The dialog is fixed to the viewport so the value
+// is visible no matter where the repository card sits on the page. The
+// credential stays in component memory only and is cleared when it closes.
+export function IssuedCredentialDialog({
+  repository,
+  credential,
+  copied,
+  copyFailed,
+  onCopy,
+  onClose,
+}: {
+  repository: string
+  credential: string
+  copied: boolean
+  copyFailed: boolean
+  onCopy: () => void
+  onClose: () => void
+}) {
+  const copyButtonRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLElement>(null)
+
+  useFocusTrap(true, panelRef, onClose, copyButtonRef)
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm">
+      <section
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="issued-credential-title"
+        className="w-full max-w-xl rounded-[18px] border border-line-strong bg-panel p-5 shadow-[var(--shadow-dialog)] sm:p-6"
+      >
+        <div className="flex items-start gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-[12px] border border-accent/25 bg-accent/10 text-accent">
+            <ShieldCheck className="size-4" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id="issued-credential-title" className="text-[17px] font-semibold tracking-[-0.015em] text-fg">
+              {copy.credentialIssuedTitle}
+            </h2>
+            <p className="mt-1 text-[13px] leading-relaxed text-muted">
+              {copy.credentialIssuedText(repository)}
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Input
+                type="text"
+                readOnly
+                value={credential}
+                aria-label={copy.credentialFieldLabel}
+                onFocus={(event) => event.currentTarget.select()}
+                className="min-w-0 flex-1 font-mono text-[12px]"
+              />
+              <Button
+                ref={copyButtonRef as React.RefObject<HTMLButtonElement>}
+                variant="secondary"
+                size="sm"
+                onClick={onCopy}
+              >
+                <Copy />
+                {copied ? copy.credentialCopied : copy.credentialCopyCta}
+              </Button>
+            </div>
+            {copyFailed ? (
+              <p role="alert" className="mt-2 text-[12px] leading-relaxed text-danger">
+                {copy.credentialCopyFailed}
+              </p>
+            ) : null}
+            <div className="mt-3 rounded-[12px] border border-border-subtle bg-inset px-3.5 py-3">
+              <p className="text-[12px] font-medium text-fg">{copy.credentialStoreTitle}</p>
+              <p className="mt-1 text-[12px] leading-relaxed text-muted">{copy.credentialStoreText}</p>
+            </div>
+            <p className="mt-3 text-[12px] leading-relaxed text-warning">{copy.credentialOnceNotice}</p>
+            <div className="mt-4 flex justify-end">
+              <Button size="sm" onClick={onClose}>
+                {copy.credentialCloseCta}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  )
+}
+
 export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; role: string }) {
   const canManage = role === 'owner' || role === 'admin'
   const [status, setStatus] = useState<LoadStatus>('loading')
@@ -364,7 +562,11 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
     credential: string
   } | null>(null)
   const [copiedCredential, setCopiedCredential] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
   const [copiedWorkflow, setCopiedWorkflow] = useState(false)
+  const [recentReviews, setRecentReviews] = useState<RepositoryReviewSummary[]>([])
+  const [recentReviewsError, setRecentReviewsError] = useState(false)
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null)
   const [queryCode] = useState(() => new URLSearchParams(window.location.search).get('github_app') ?? '')
   const busyRef = useRef(false)
 
@@ -441,15 +643,35 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
     }
   }
 
+  const loadReviews = useCallback(async () => {
+    try {
+      const result = await apiRequest<{ reviews: RepositoryReviewSummary[] }>(`/workspaces/${workspaceId}/reviews`)
+      setRecentReviews(result.reviews)
+      setRecentReviewsError(false)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        window.location.replace('/login')
+        return
+      }
+      setRecentReviewsError(true)
+    }
+  }, [workspaceId])
+
+  useEffect(() => {
+    void loadReviews()
+  }, [loadReviews])
+
   async function disconnectRepository(repositoryId: string) {
     if (!beginAction(`repo:${repositoryId}`)) return
     try {
       await apiPost(`/workspaces/${workspaceId}/repositories/${repositoryId}/disconnect`, {})
       await refreshAfterAction(copy.disconnectedRepo)
+      void loadReviews()
     } catch (error) {
       setActionError(error instanceof ApiError ? error.message : copy.actionFailed)
     } finally {
       endAction()
+      setPendingConfirm(null)
     }
   }
 
@@ -458,6 +680,20 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
     try {
       await apiPost(`/workspaces/${workspaceId}/installations/${installation.id}/disconnect`, {})
       await refreshAfterAction(copy.disconnected)
+      void loadReviews()
+    } catch (error) {
+      setActionError(error instanceof ApiError ? error.message : copy.actionFailed)
+    } finally {
+      endAction()
+      setPendingConfirm(null)
+    }
+  }
+
+  async function connectRepository(repositoryId: string) {
+    if (!beginAction(`connect:${repositoryId}`)) return
+    try {
+      await apiPost(`/workspaces/${workspaceId}/repositories/${repositoryId}/connect`, {})
+      await refreshAfterAction(copy.reconnectedRepo)
     } catch (error) {
       setActionError(error instanceof ApiError ? error.message : copy.actionFailed)
     } finally {
@@ -477,9 +713,11 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
       const credential = `${result.credential.credentialId}.${secret}`
       setIssuedCredential({ repository: fullName, credential })
       setCopiedCredential(false)
+      setCopyFailed(false)
       await refreshAfterAction(copy.credentialCreated)
     } catch (error) {
-      setActionError(error instanceof ApiError ? error.message : copy.actionFailed)
+      setIssuedCredential(null)
+      setActionError(error instanceof ApiError ? (error.message || copy.credentialFailed) : copy.credentialFailed)
     } finally {
       endAction()
     }
@@ -491,11 +729,14 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
     try {
       await apiPost(`/workspaces/${workspaceId}/repositories/${repo.id}/action-credential/revoke`, {})
       setIssuedCredential((current) => (current?.repository === fullName ? null : current))
+      setCopiedCredential(false)
+      setCopyFailed(false)
       await refreshAfterAction(copy.credentialRevoked)
     } catch (error) {
-      setActionError(error instanceof ApiError ? error.message : copy.actionFailed)
+      setActionError(error instanceof ApiError ? (error.message || copy.credentialFailed) : copy.credentialFailed)
     } finally {
       endAction()
+      setPendingConfirm(null)
     }
   }
 
@@ -513,10 +754,18 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
     try {
       await navigator.clipboard.writeText(issuedCredential.credential)
       setCopiedCredential(true)
+      setCopyFailed(false)
     } catch {
       setCopiedCredential(false)
+      setCopyFailed(true)
     }
   }
+
+  const closeIssuedCredential = useCallback(() => {
+    setIssuedCredential(null)
+    setCopiedCredential(false)
+    setCopyFailed(false)
+  }, [])
 
   const notice = queryCode ? notices[queryCode] : undefined
   const noticeIsError = Boolean(queryCode && queryCode !== 'installed')
@@ -542,60 +791,6 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
           )}
           {notice}
         </p>
-      ) : null}
-
-      {success ? (
-        <p
-          role="status"
-          className="depth relative flex items-start gap-2 rounded-control-lg bg-ok/[0.08] px-4 py-3 text-[13px] leading-relaxed text-ok [--depth-edge:rgb(99_214_143/0.3)]"
-        >
-          <Check className="mt-0.5 size-3.5 shrink-0" />
-          {success}
-        </p>
-      ) : null}
-
-      {actionError ? (
-        <p
-          role="alert"
-          className="depth relative flex items-start gap-2 rounded-control-lg bg-accent-3/[0.08] px-4 py-3 text-[13px] leading-relaxed text-accent-3 [--depth-edge:rgb(255_77_109/0.3)]"
-        >
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-          {actionError}
-        </p>
-      ) : null}
-
-      {issuedCredential ? (
-        <section
-          className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6"
-          role="status"
-          aria-label={copy.credentialIssuedTitle}
-        >
-          <div className="flex items-start gap-3">
-            <span className="depth relative grid size-10 shrink-0 place-items-center rounded-[14px] bg-accent/10 text-accent">
-              <ShieldCheck className="size-4" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-[16px] font-semibold tracking-[-0.015em]">{copy.credentialIssuedTitle}</h2>
-              <p className="mt-1 text-[13px] leading-relaxed text-muted">
-                {copy.credentialIssuedText(issuedCredential.repository)}
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <code className="min-w-0 flex-1 break-all rounded-control bg-white/[0.04] px-3 py-2 font-mono text-[12px] text-fg">
-                  {issuedCredential.credential}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => void copyIssuedCredential()}
-                  className="inline-flex h-10 items-center gap-2 rounded-control bg-white/[0.06] px-3.5 text-[13px] font-medium text-fg transition-colors hover:bg-white/[0.1]"
-                >
-                  <Copy className="size-3.5" />
-                  {copiedCredential ? copy.credentialCopied : copy.credentialCopyCta}
-                </button>
-              </div>
-              <p className="mt-3 text-[12px] leading-relaxed text-accent-2">{copy.credentialOnceNotice}</p>
-            </div>
-          </div>
-        </section>
       ) : null}
 
       {status === 'loading' ? <RepositoriesSkeleton /> : null}
@@ -671,11 +866,34 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
                   canManage={canManage}
                   busyKey={busyKey}
                   onSync={(item) => void sync(item)}
-                  onDisconnect={(item) => void disconnectInstallation(item)}
+                  onDisconnect={(item) => setPendingConfirm({ kind: 'installation', installation: item })}
+                  onConnect={(item) => void connectRepository(item.id)}
                 />
               ))}
             </>
           )}
+
+          {success ? (
+            <p
+              role="status"
+              aria-live="polite"
+              className="depth relative flex items-start gap-2 rounded-control-lg bg-ok/[0.08] px-4 py-3 text-[13px] leading-relaxed text-ok [--depth-edge:rgb(99_214_143/0.3)]"
+            >
+              <Check className="mt-0.5 size-3.5 shrink-0" />
+              {success}
+            </p>
+          ) : null}
+
+          {actionError ? (
+            <p
+              role="alert"
+              aria-live="assertive"
+              className="depth relative flex items-start gap-2 rounded-control-lg bg-accent-3/[0.08] px-4 py-3 text-[13px] leading-relaxed text-accent-3 [--depth-edge:rgb(255_77_109/0.3)]"
+            >
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+              {actionError}
+            </p>
+          ) : null}
 
           {activeRepositories.length === 0 ? (
             <RepositoriesEmptyState
@@ -699,10 +917,15 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
                 {activeRepositories.map((repo) => {
                   const busy = busyKey === `repo:${repo.id}`
                   const credentialBusy = busyKey === `credential:${repo.id}`
+                  const parentInstallation = data.installations.find((installation) =>
+                    installation.repositories.some((repository) => repository.id === repo.id),
+                  )
+                  const installationActive = parentInstallation?.status === 'active'
+                  const repoReviews = recentReviews.filter((review) => review.repository.id === repo.id).slice(0, 3)
                   return (
                     <li
                       key={repo.id}
-                      className="depth relative flex flex-wrap items-start justify-between gap-3 rounded-control bg-white/[0.02] px-4 py-3"
+                      className="depth relative flex flex-col gap-4 rounded-control bg-white/[0.02] p-4 sm:p-5"
                     >
                       <div className="min-w-0">
                         <p className="flex items-center gap-2 truncate text-[14px]">
@@ -723,6 +946,27 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
                           <KeyRound className="size-3.5" />
                           {repo.actionCredential ? copy.credentialActive : copy.credentialNone}
                         </p>
+                        {repo.actionCredential ? (
+                          <div className="mt-2.5 rounded-control bg-white/[0.02] px-3 py-2.5 text-[11px] text-muted">
+                            <p>
+                              <span className="font-medium text-fg/90">{copy.credentialIdLabel}:</span>{' '}
+                              <span className="font-mono">{repo.actionCredential.credentialId}</span>
+                            </p>
+                            <p className="mt-1">
+                              <span className="font-medium text-fg/90">{copy.credentialCreatedLabel}:</span>{' '}
+                              {formatTime(repo.actionCredential.createdAt)}
+                            </p>
+                            <p className="mt-1">
+                              <span className="font-medium text-fg/90">{copy.credentialLastUsedLabel}:</span>{' '}
+                              {repo.actionCredential.lastUsedAt
+                                ? formatTime(repo.actionCredential.lastUsedAt)
+                                : copy.credentialNeverUsed}
+                            </p>
+                          </div>
+                        ) : null}
+                        {!installationActive ? (
+                          <p className="mt-2.5 text-[12px] leading-relaxed text-accent-2">{copy.credentialDisabledHint}</p>
+                        ) : null}
                         {repo.setup ? (
                           <div className="mt-2.5 flex flex-col gap-1.5">
                             <p className="text-[11px] text-faint">{repositorySetupUi.statesTitle}</p>
@@ -780,6 +1024,40 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
                             </a>
                           </div>
                         ) : null}
+                        <div className="mt-3 border-t border-line pt-3">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <h4 className="text-[12px] font-medium text-fg">{copy.recentReviewsTitle}</h4>
+                            <a href="/dashboard/reviews" className="text-[11px] font-medium text-accent-2 underline-offset-4 hover:underline">
+                              {copy.recentReviewsViewAll}
+                            </a>
+                          </div>
+                          {recentReviewsError ? (
+                            <p className="mt-2 text-[12px] text-accent-3">{copy.recentReviewsLoadError}</p>
+                          ) : repoReviews.length === 0 ? (
+                            <p className="mt-2 text-[12px] leading-relaxed text-muted">{copy.recentReviewsEmpty}</p>
+                          ) : (
+                            <ul className="mt-2 flex flex-col gap-1.5">
+                              {repoReviews.map((review) => (
+                                <li key={review.id} className="rounded-control bg-white/[0.02] px-3 py-2">
+                                  <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <p className="truncate text-[12px] font-medium text-fg">
+                                        #{review.pullRequest.number} {review.pullRequest.title}
+                                      </p>
+                                      <p className="mt-0.5 text-[11px] text-faint">{formatTime(review.createdAt)}</p>
+                                    </div>
+                                    <div className="flex shrink-0 items-center gap-2">
+                                      <span className="text-[11px] text-muted">{review.findingsCount} findings</span>
+                                      <a href={`/dashboard/reviews/${review.id}`} className="text-[11px] font-medium text-accent-2 underline-offset-4 hover:underline">
+                                        {copy.recentReviewsViewAll}
+                                      </a>
+                                    </div>
+                                  </div>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-2">
                         <span className="inline-flex items-center gap-1.5 rounded-[8px] bg-ok/10 px-2.5 py-1 text-[12px] text-ok">
@@ -791,7 +1069,7 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
                             <button
                               type="button"
                               onClick={() => void createCredential(repo)}
-                              disabled={busyKey !== null}
+                              disabled={busyKey !== null || !installationActive}
                               className="inline-flex h-9 items-center gap-2 rounded-control bg-white/[0.06] px-3 text-[13px] font-medium text-fg transition-colors hover:bg-white/[0.1] disabled:opacity-50"
                             >
                               <KeyRound className="size-3.5" />
@@ -804,8 +1082,8 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
                             {repo.actionCredential ? (
                               <button
                                 type="button"
-                                onClick={() => void revokeCredential(repo)}
-                                disabled={busyKey !== null}
+                                onClick={() => setPendingConfirm({ kind: 'revoke', repo })}
+                                disabled={busyKey !== null || !installationActive}
                                 className="inline-flex h-9 items-center rounded-control px-3 text-[13px] text-muted transition-colors hover:bg-accent-3/10 hover:text-accent-3 disabled:opacity-50"
                               >
                                 {copy.credentialRevokeCta}
@@ -813,7 +1091,7 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
                             ) : null}
                             <button
                               type="button"
-                              onClick={() => void disconnectRepository(repo.id)}
+                              onClick={() => setPendingConfirm({ kind: 'repo', repo })}
                               disabled={busyKey !== null}
                               className="inline-flex h-9 items-center gap-2 rounded-control px-3 text-[13px] text-muted transition-colors hover:bg-white/[0.06] hover:text-fg disabled:opacity-50"
                             >
@@ -867,6 +1145,52 @@ export function RepositoriesPage({ workspaceId, role }: { workspaceId: string; r
             </p>
           ) : null}
         </>
+      ) : null}
+
+      {pendingConfirm ? (
+        <ConfirmDialog
+          title={
+            pendingConfirm.kind === 'repo'
+              ? copy.confirmTitle
+              : pendingConfirm.kind === 'installation'
+                ? copy.confirmInstallationTitle
+                : copy.credentialRevokeConfirmTitle
+          }
+          text={
+            pendingConfirm.kind === 'repo'
+              ? copy.confirmText
+              : pendingConfirm.kind === 'installation'
+                ? copy.confirmInstallationText
+                : copy.credentialRevokeConfirmText
+          }
+          confirmLabel={
+            pendingConfirm.kind === 'repo'
+              ? copy.confirmCta
+              : pendingConfirm.kind === 'installation'
+                ? copy.confirmInstallationCta
+                : copy.credentialRevokeConfirmCta
+          }
+          cancelLabel={copy.confirmCancelCta}
+          busy={busyKey !== null}
+          busyLabel={copy.confirmWorking}
+          onConfirm={() => {
+            if (pendingConfirm.kind === 'repo') void disconnectRepository(pendingConfirm.repo.id)
+            else if (pendingConfirm.kind === 'installation') void disconnectInstallation(pendingConfirm.installation)
+            else if (pendingConfirm.kind === 'revoke') void revokeCredential(pendingConfirm.repo)
+          }}
+          onCancel={() => setPendingConfirm(null)}
+        />
+      ) : null}
+
+      {issuedCredential ? (
+        <IssuedCredentialDialog
+          repository={issuedCredential.repository}
+          credential={issuedCredential.credential}
+          copied={copiedCredential}
+          copyFailed={copyFailed}
+          onCopy={() => void copyIssuedCredential()}
+          onClose={closeIssuedCredential}
+        />
       ) : null}
     </div>
   )

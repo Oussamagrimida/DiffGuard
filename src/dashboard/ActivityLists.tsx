@@ -1,58 +1,42 @@
-import { AlertTriangle, ArrowRight, FileCode, RefreshCw, ShieldCheck, Wrench } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { ArrowRight, ExternalLink, FileCode, RefreshCw, ShieldCheck, Wrench } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 
+import { Button } from '../components/Button'
+import { Badge } from '../components/ui/Badge'
+import { Banner } from '../components/ui/Banner'
+import { CopyButton } from '../components/ui/CopyButton'
+import { EmptyState, PageSkeleton } from '../components/ui/EmptyState'
+import { Metric, MetricStrip } from '../components/ui/Metric'
+import { Panel, PanelHeader } from '../components/ui/Panel'
+import { Tabs, type TabItem } from '../components/ui/Tabs'
 import { dashboard, listsUi } from '../content'
 import { ApiError, apiRequest } from '../lib/api'
-import { cx } from '../lib/cx'
+import { formatDateTime, shortSha } from '../lib/format'
+import { formatStatusLabel, toneForSeverity, toneForStatus } from '../lib/status'
 
 type LoadStatus = 'loading' | 'error' | 'ready'
 
-function formatDateTime(value: string): string {
-  const date = new Date(value.includes('T') ? value : `${value.replace(' ', 'T')}Z`)
-  return Number.isFinite(date.getTime()) ? date.toLocaleString() : value
-}
-
-function toneFor(status: string): string {
-  if (['completed', 'succeeded', 'passed', 'applied'].includes(status)) return 'bg-ok/10 text-ok'
-  if (['failed', 'error', 'rejected', 'rolled_back'].includes(status)) return 'bg-accent-3/10 text-accent-3'
-  if (['running', 'queued', 'proposed', 'unverified'].includes(status)) return 'bg-accent-2/10 text-accent-2'
-  return 'bg-white/[0.06] text-muted'
-}
-
-function StatusChip({ status }: { status: string }) {
+function StatusBadge({ status }: { status: string }) {
   return (
-    <span className={cx('inline-flex shrink-0 rounded-[8px] px-2.5 py-1 text-[11px] font-medium', toneFor(status))}>
-      {listsUi.status[status] ?? status.replace(/_/g, ' ')}
-    </span>
-  )
-}
-
-function LoadingBlock({ label }: { label: string }) {
-  return (
-    <div className="mt-6 flex flex-col gap-3" role="status" aria-label={label}>
-      {[0, 1, 2].map((item) => (
-        <div key={item} className="depth relative h-20 animate-pulse rounded-card bg-surface shadow-glow" aria-hidden />
-      ))}
-    </div>
+    <Badge tone={toneForStatus(status)} dot>
+      {listsUi.status[status] ?? formatStatusLabel(status)}
+    </Badge>
   )
 }
 
 function ErrorBlock({ onRetry }: { onRetry: () => void }) {
   return (
-    <div className="depth relative mt-6 rounded-card bg-surface p-6 shadow-glow" role="alert">
-      <p className="flex items-start gap-2 text-[14px] text-muted">
-        <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-        {listsUi.loadError}
-      </p>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="mt-4 inline-flex h-10 items-center gap-2 rounded-control bg-fg px-4 text-[13px] font-medium text-bg transition-colors hover:bg-white"
-      >
-        <RefreshCw className="size-3.5" />
-        {listsUi.retry}
-      </button>
-    </div>
+    <Banner
+      tone="danger"
+      className="mt-6"
+      title={listsUi.loadError}
+      actions={
+        <Button size="sm" variant="secondary" onClick={onRetry}>
+          <RefreshCw />
+          {listsUi.retry}
+        </Button>
+      }
+    />
   )
 }
 
@@ -70,44 +54,117 @@ export type FindingItem = {
   status: string
 }
 
+const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low', 'info'] as const
+
 export function FindingsListView({ findings }: { findings: FindingItem[] }) {
+  const [severityFilter, setSeverityFilter] = useState<string>('all')
+
+  const counts = useMemo(() => {
+    const map: Record<string, number> = { all: findings.length }
+    for (const f of findings) {
+      const key = f.severity.toLowerCase()
+      map[key] = (map[key] ?? 0) + 1
+    }
+    return map
+  }, [findings])
+
+  const filtered = useMemo(
+    () =>
+      severityFilter === 'all'
+        ? findings
+        : findings.filter((f) => f.severity.toLowerCase() === severityFilter),
+    [findings, severityFilter],
+  )
+
+  const grouped = useMemo(() => {
+    const groups: Array<{ severity: string; items: FindingItem[] }> = []
+    for (const sev of SEVERITY_ORDER) {
+      const items = filtered.filter((f) => f.severity.toLowerCase() === sev)
+      if (items.length > 0) groups.push({ severity: sev, items })
+    }
+    const known = new Set<string>(SEVERITY_ORDER)
+    const other = filtered.filter((f) => !known.has(f.severity.toLowerCase()))
+    if (other.length > 0) groups.push({ severity: 'other', items: other })
+    return groups
+  }, [filtered])
+
   if (findings.length === 0) {
     return (
-      <section className="depth relative mt-6 rounded-card bg-surface px-6 py-12 text-center shadow-glow">
-        <FileCode className="mx-auto size-6 text-muted" />
-        <h2 className="mt-3 text-[18px] font-semibold">{listsUi.findingsTitle}</h2>
-        <p className="mt-1.5 text-[13px] text-muted">{listsUi.findingsEmpty}</p>
-      </section>
+      <EmptyState
+        className="mt-6"
+        icon={<FileCode />}
+        title={listsUi.findingsTitle}
+        description={listsUi.findingsEmpty}
+      />
     )
   }
+
+  const tabs: TabItem<string>[] = [
+    { value: 'all', label: 'All', count: counts.all },
+    ...SEVERITY_ORDER.filter((s) => (counts[s] ?? 0) > 0).map((s) => ({
+      value: s,
+      label: dashboard.reviews.severity[s] ?? s,
+      count: counts[s],
+    })),
+  ]
+
   return (
-    <div className="mt-6 flex flex-col gap-3">
-      {findings.map((finding) => (
-        <article key={finding.id} className="depth relative rounded-card bg-surface p-4 shadow-glow sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="break-all font-mono text-[12px] text-faint">
-                {finding.path}
-                {finding.line !== null ? `:${finding.line}` : ''}
-              </p>
-              <h3 className="mt-1 text-[14px] font-medium text-fg">{finding.title}</h3>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <span className="rounded-[8px] bg-white/[0.06] px-2 py-0.5 text-[11px] uppercase text-muted">
-                {dashboard.reviews.severity[finding.severity] ?? finding.severity}
+    <div className="mt-6 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Tabs items={tabs} value={severityFilter} onChange={setSeverityFilter} ariaLabel="Filter findings by severity" />
+      </div>
+
+      {grouped.map((group) => (
+        <Panel key={group.severity} padding="none" className="overflow-hidden">
+          <div className="flex items-center justify-between gap-2 border-b border-line bg-panel-subtle/60 px-4 py-3 sm:px-5">
+            <div className="flex items-center gap-2">
+              <Badge tone={toneForSeverity(group.severity)} dot>
+                {dashboard.reviews.severity[group.severity] ?? group.severity}
+              </Badge>
+              <span className="text-[12px] text-muted">
+                {group.items.length} {group.items.length === 1 ? 'finding' : 'findings'}
               </span>
-              <span className="text-[11px] text-faint">{dashboard.reviews.confidenceLabel(finding.confidence)}</span>
             </div>
           </div>
-          <p className="mt-2 text-[13px] leading-relaxed text-muted">{finding.rationale}</p>
-          <a
-            href={`/dashboard/reviews/${finding.reviewId}`}
-            className="mt-2.5 inline-flex items-center gap-1 text-[12px] font-medium text-accent-2 underline-offset-4 hover:underline"
-          >
-            {listsUi.viewReview}
-            <ArrowRight className="size-3" />
-          </a>
-        </article>
+          <ul className="divide-y divide-border-subtle">
+            {group.items.map((finding) => {
+              const location = `${finding.path}${finding.line !== null ? `:${finding.line}` : ''}`
+              return (
+                <li key={finding.id} className="px-4 py-4 transition-colors duration-[120ms] hover:bg-white/[0.02] sm:px-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code className="break-all font-mono text-[12px] text-muted">{location}</code>
+                        <CopyButton
+                          value={location}
+                          label="Copy path"
+                          variant="ghost"
+                          size="sm"
+                          toastMessage="Copied file location"
+                          className="h-7 min-h-7 px-2 text-[12px]"
+                        />
+                      </div>
+                      <h3 className="mt-1 text-[14px] font-semibold text-fg">{finding.title}</h3>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Badge tone="neutral">{dashboard.reviews.confidenceLabel(finding.confidence)}</Badge>
+                    </div>
+                  </div>
+                  <p className="mt-2 text-[13px] leading-relaxed text-muted">{finding.rationale}</p>
+                  <div className="mt-3">
+                    <a
+                      href={`/dashboard/reviews/${finding.reviewId}`}
+                      className="inline-flex items-center gap-1 text-[13px] font-medium text-accent hover:underline"
+                    >
+                      {listsUi.viewReview}
+                      <ArrowRight className="size-3.5" aria-hidden />
+                    </a>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </Panel>
       ))}
     </div>
   )
@@ -138,7 +195,7 @@ export function FindingsPage({ workspaceId }: { workspaceId: string }) {
       cancelled = true
     }
   }, [workspaceId, reloadKey])
-  if (status === 'loading') return <LoadingBlock label={dashboard.loadingLabel} />
+  if (status === 'loading') return <PageSkeleton rows={4} />
   if (status === 'error') return <ErrorBlock onRetry={() => setReloadKey((v) => v + 1)} />
   return <FindingsListView findings={findings} />
 }
@@ -161,65 +218,125 @@ export type AutofixAttemptItem = {
 }
 
 export function AutofixListView({ attempts }: { attempts: AutofixAttemptItem[] }) {
+  const [filter, setFilter] = useState<'all' | 'succeeded' | 'unverified' | 'failed'>('all')
+
+  const summary = useMemo(() => {
+    let succeeded = 0
+    let unverified = 0
+    let failed = 0
+    for (const a of attempts) {
+      if (a.status === 'succeeded' || a.status === 'applied') succeeded += 1
+      else if (a.status === 'unverified') unverified += 1
+      else if (a.status === 'failed' || a.status === 'rolled_back' || a.status === 'error') failed += 1
+    }
+    return { total: attempts.length, succeeded, unverified, failed }
+  }, [attempts])
+
+  const filtered = useMemo(() => {
+    if (filter === 'all') return attempts
+    if (filter === 'succeeded') return attempts.filter((a) => a.status === 'succeeded' || a.status === 'applied')
+    if (filter === 'unverified') return attempts.filter((a) => a.status === 'unverified')
+    return attempts.filter((a) => ['failed', 'rolled_back', 'error'].includes(a.status))
+  }, [attempts, filter])
+
   if (attempts.length === 0) {
     return (
-      <section className="depth relative mt-6 rounded-card bg-surface px-6 py-12 text-center shadow-glow">
-        <Wrench className="mx-auto size-6 text-muted" />
-        <h2 className="mt-3 text-[18px] font-semibold">{listsUi.autofixEmptyTitle}</h2>
-        <p className="mt-1.5 text-[13px] text-muted">{listsUi.autofixEmpty}</p>
-      </section>
+      <EmptyState
+        className="mt-6"
+        icon={<Wrench />}
+        title={listsUi.autofixEmptyTitle}
+        description={listsUi.autofixEmpty}
+      />
     )
   }
+
   return (
-    <div className="mt-6 flex flex-col gap-3">
-      {attempts.map((attempt) => (
-        <article
-          key={`${attempt.reviewId}-${attempt.attemptNumber}`}
-          className="depth relative rounded-card bg-surface p-4 shadow-glow sm:p-5"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-[12px] text-faint">
-                {attempt.repository.owner}/{attempt.repository.name} #{attempt.pullRequest.number}
-              </p>
-              <h3 className="mt-0.5 truncate text-[14px] font-medium text-fg">
-                {listsUi.attemptLabel(attempt.attemptNumber)} · {attempt.pullRequest.title}
-              </h3>
-            </div>
-            <StatusChip status={attempt.status} />
-          </div>
-          {attempt.changedFiles.length > 0 ? (
-            <p className="mt-2 break-all font-mono text-[12px] text-muted">{attempt.changedFiles.join(', ')}</p>
-          ) : null}
-          {attempt.commitSha ? (
-            <p className="mt-1.5 text-[12px] text-muted">
-              {attempt.commitUrl ? (
-                <a href={attempt.commitUrl} target="_blank" rel="noreferrer" className="font-mono text-fg/90 underline decoration-white/20">
-                  {attempt.commitSha.slice(0, 10)}
-                </a>
-              ) : (
-                <span className="font-mono">{attempt.commitSha.slice(0, 10)}</span>
-              )}
-              {attempt.status === 'unverified' ? (
-                <span className="ml-2 text-accent-2">Committed but not independently verified.</span>
-              ) : null}
-            </p>
-          ) : null}
-          {attempt.failureReason ? (
-            <p className="mt-1.5 text-[12px] text-muted">Failure reason: {attempt.failureReason.replace(/_/g, ' ')}</p>
-          ) : null}
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] text-faint">{formatDateTime(attempt.createdAt)}</span>
-            <a
-              href={`/dashboard/reviews/${attempt.reviewId}`}
-              className="inline-flex items-center gap-1 text-[12px] font-medium text-accent-2 underline-offset-4 hover:underline"
+    <div className="mt-6 space-y-5">
+      <MetricStrip>
+        <Metric label="Attempts" value={summary.total} />
+        <Metric label="Succeeded" value={summary.succeeded} />
+        <Metric label="Unverified" value={summary.unverified} />
+        <Metric label="Failed / rolled back" value={summary.failed} />
+      </MetricStrip>
+
+      <Tabs
+        value={filter}
+        onChange={setFilter}
+        ariaLabel="Filter Auto-Fix attempts"
+        items={[
+          { value: 'all', label: 'All', count: summary.total },
+          { value: 'succeeded', label: 'Succeeded', count: summary.succeeded },
+          { value: 'unverified', label: 'Unverified', count: summary.unverified },
+          { value: 'failed', label: 'Failed', count: summary.failed },
+        ]}
+      />
+
+      <Panel padding="none" className="overflow-hidden">
+        <ul className="divide-y divide-border-subtle">
+          {filtered.map((attempt) => (
+            <li
+              key={`${attempt.reviewId}-${attempt.attemptNumber}`}
+              className="px-4 py-4 transition-colors duration-[120ms] hover:bg-white/[0.02] sm:px-5"
             >
-              {listsUi.viewReview}
-              <ArrowRight className="size-3" />
-            </a>
-          </div>
-        </article>
-      ))}
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-mono text-[12px] text-muted">
+                    {attempt.repository.owner}/{attempt.repository.name} #{attempt.pullRequest.number}
+                  </p>
+                  <h3 className="mt-0.5 text-[14px] font-semibold text-fg">
+                    {listsUi.attemptLabel(attempt.attemptNumber)} · {attempt.pullRequest.title}
+                  </h3>
+                </div>
+                <StatusBadge status={attempt.status} />
+              </div>
+
+              {attempt.changedFiles.length > 0 ? (
+                <p className="mt-2 break-all font-mono text-[12px] text-muted">
+                  {attempt.changedFiles.join(', ')}
+                </p>
+              ) : null}
+
+              {attempt.commitSha ? (
+                <p className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-muted">
+                  {attempt.commitUrl ? (
+                    <a
+                      href={attempt.commitUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-mono text-fg underline decoration-white/20 underline-offset-4 hover:decoration-accent"
+                    >
+                      {shortSha(attempt.commitSha, 10)}
+                      <ExternalLink className="size-3" aria-hidden />
+                    </a>
+                  ) : (
+                    <span className="font-mono text-fg">{shortSha(attempt.commitSha, 10)}</span>
+                  )}
+                  {attempt.status === 'unverified' ? (
+                    <span className="text-warning">Committed but not independently verified.</span>
+                  ) : null}
+                </p>
+              ) : null}
+
+              {attempt.failureReason ? (
+                <p className="mt-1.5 text-[12px] text-danger">
+                  Failure reason: {attempt.failureReason.replace(/_/g, ' ')}
+                </p>
+              ) : null}
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <span className="text-faint">{formatDateTime(attempt.createdAt)}</span>
+                <a
+                  href={`/dashboard/reviews/${attempt.reviewId}`}
+                  className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+                >
+                  {listsUi.viewReview}
+                  <ArrowRight className="size-3.5" aria-hidden />
+                </a>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Panel>
     </div>
   )
 }
@@ -249,7 +366,7 @@ export function AutoFixPage({ workspaceId }: { workspaceId: string }) {
       cancelled = true
     }
   }, [workspaceId, reloadKey])
-  if (status === 'loading') return <LoadingBlock label={dashboard.loadingLabel} />
+  if (status === 'loading') return <PageSkeleton rows={4} />
   if (status === 'error') return <ErrorBlock onRetry={() => setReloadKey((v) => v + 1)} />
   return <AutofixListView attempts={attempts} />
 }
@@ -274,30 +391,32 @@ export type VerificationRunItem = {
 
 function VerificationRow({ run }: { run: VerificationRunItem }) {
   return (
-    <li className="flex flex-wrap items-start justify-between gap-2 rounded-control bg-white/[0.02] px-3.5 py-3 text-[12px]">
+    <li className="flex flex-col gap-3 px-4 py-3.5 transition-colors duration-[120ms] hover:bg-white/[0.02] sm:flex-row sm:items-center sm:justify-between sm:px-5">
       <div className="min-w-0">
-        <p className="font-medium text-fg">
+        <p className="text-[13px] font-medium text-fg">
           {run.repository.owner}/{run.repository.name} #{run.pullRequest.number}
           {run.attemptNumber !== null ? ` · ${listsUi.attemptLabel(run.attemptNumber)}` : ''}
         </p>
-        <p className="mt-0.5 break-all text-muted">
+        <p className="mt-0.5 break-all font-mono text-[12px] text-muted">
           {listsUi.kind[run.kind] ?? run.kind}
           {run.command ? ` · ${run.command}` : ''}
           {run.exitCode !== null ? ` · exit ${run.exitCode}` : ''}
         </p>
         {run.failureReason ? (
-          <p className="mt-0.5 text-faint">Failure reason: {run.failureReason.replace(/_/g, ' ')}</p>
+          <p className="mt-1 text-[12px] text-danger">
+            Failure reason: {run.failureReason.replace(/_/g, ' ')}
+          </p>
         ) : null}
-        <p className="mt-0.5 text-[11px] text-faint">{formatDateTime(run.createdAt)}</p>
+        <p className="mt-1 text-[12px] text-faint">{formatDateTime(run.createdAt)}</p>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <StatusChip status={run.status} />
+      <div className="flex shrink-0 items-center gap-3">
+        <StatusBadge status={run.status} />
         <a
           href={`/dashboard/reviews/${run.reviewId}`}
-          className="inline-flex items-center gap-1 text-[12px] font-medium text-accent-2 underline-offset-4 hover:underline"
+          className="inline-flex items-center gap-1 text-[13px] font-medium text-accent hover:underline"
         >
           {listsUi.viewReview}
-          <ArrowRight className="size-3" />
+          <ArrowRight className="size-3.5" aria-hidden />
         </a>
       </div>
     </li>
@@ -307,46 +426,68 @@ function VerificationRow({ run }: { run: VerificationRunItem }) {
 export function VerificationListView({ runs }: { runs: VerificationRunItem[] }) {
   const independent = runs.filter((run) => run.kind === 'independent')
   const tests = runs.filter((run) => run.kind !== 'independent')
+
+  const counts = useMemo(() => {
+    let passed = 0
+    let failed = 0
+    let pending = 0
+    for (const r of runs) {
+      if (r.status === 'passed') passed += 1
+      else if (r.status === 'failed' || r.status === 'error') failed += 1
+      else pending += 1
+    }
+    return { total: runs.length, passed, failed, pending }
+  }, [runs])
+
   if (runs.length === 0) {
     return (
-      <section className="depth relative mt-6 rounded-card bg-surface px-6 py-12 text-center shadow-glow">
-        <ShieldCheck className="mx-auto size-6 text-muted" />
-        <h2 className="mt-3 text-[18px] font-semibold">{listsUi.verificationEmptyTitle}</h2>
-        <p className="mt-1.5 text-[13px] text-muted">{listsUi.verificationEmpty}</p>
-      </section>
+      <EmptyState
+        className="mt-6"
+        icon={<ShieldCheck />}
+        title={listsUi.verificationEmptyTitle}
+        description={listsUi.verificationEmpty}
+      />
     )
   }
+
   return (
-    <div className="mt-6 flex flex-col gap-5">
-      <section className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6">
-        <h2 className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.015em]">
-          <ShieldCheck className="size-4 text-muted" />
-          {listsUi.independentTitle}
-        </h2>
-        <p className="mt-1.5 text-[12px] text-muted">{listsUi.independentText}</p>
+    <div className="mt-6 space-y-5">
+      <MetricStrip>
+        <Metric label="Total runs" value={counts.total} />
+        <Metric label="Passed" value={counts.passed} />
+        <Metric label="Failed" value={counts.failed} />
+        <Metric label="Pending / other" value={counts.pending} />
+      </MetricStrip>
+
+      <Panel padding="none" className="overflow-hidden">
+        <div className="border-b border-line px-4 py-4 sm:px-5">
+          <PanelHeader title={listsUi.independentTitle} description={listsUi.independentText} />
+        </div>
         {independent.length === 0 ? (
-          <p className="mt-3 text-[13px] text-muted">{listsUi.independentEmpty}</p>
+          <p className="px-4 py-6 text-[13px] text-muted sm:px-5">{listsUi.independentEmpty}</p>
         ) : (
-          <ul className="mt-3 flex flex-col gap-2">
+          <ul className="divide-y divide-border-subtle">
             {independent.map((run) => (
               <VerificationRow key={run.id} run={run} />
             ))}
           </ul>
         )}
-      </section>
-      <section className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6">
-        <h2 className="text-[16px] font-semibold tracking-[-0.015em]">{listsUi.testsTitle}</h2>
-        <p className="mt-1.5 text-[12px] text-muted">{listsUi.testsText}</p>
+      </Panel>
+
+      <Panel padding="none" className="overflow-hidden">
+        <div className="border-b border-line px-4 py-4 sm:px-5">
+          <PanelHeader title={listsUi.testsTitle} description={listsUi.testsText} />
+        </div>
         {tests.length === 0 ? (
-          <p className="mt-3 text-[13px] text-muted">{listsUi.testsEmpty}</p>
+          <p className="px-4 py-6 text-[13px] text-muted sm:px-5">{listsUi.testsEmpty}</p>
         ) : (
-          <ul className="mt-3 flex flex-col gap-2">
+          <ul className="divide-y divide-border-subtle">
             {tests.map((run) => (
               <VerificationRow key={run.id} run={run} />
             ))}
           </ul>
         )}
-      </section>
+      </Panel>
     </div>
   )
 }
@@ -376,7 +517,7 @@ export function VerificationPage({ workspaceId }: { workspaceId: string }) {
       cancelled = true
     }
   }, [workspaceId, reloadKey])
-  if (status === 'loading') return <LoadingBlock label={dashboard.loadingLabel} />
+  if (status === 'loading') return <PageSkeleton rows={4} />
   if (status === 'error') return <ErrorBlock onRetry={() => setReloadKey((v) => v + 1)} />
   return <VerificationListView runs={runs} />
 }

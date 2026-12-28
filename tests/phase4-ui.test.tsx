@@ -44,12 +44,12 @@ function withSession(node: ReactNode, status: SessionValue['status'] = 'ready', 
 }
 
 test('closing call to action offers free signup instead of a waitlist demo form', () => {
-  const html = renderToStaticMarkup(<Cta />)
-  expect(html).toContain('Review the change. Verify the fix.')
-  expect(html).toContain('Start for free')
+  const html = withSession(<Cta />, 'signedOut', null)
+  expect(html).toContain('Make every code review easier to trust.')
+  expect(html).toContain('Open DiffGuard')
   expect(html).toContain('href="/signup"')
   expect(html).toContain('href="/login"')
-  expect(html).toContain('Free for now. No plans, no card and no paid tiers.')
+  expect(html).toContain('Free to use. Works with your existing GitHub workflow.')
   expect(html).not.toContain('early access')
   expect(html).not.toContain('Demo form')
   expect(html).not.toContain('type="email"')
@@ -60,7 +60,7 @@ test('pricing page shows a free product with no paid tiers or billing wording', 
   expect(html).toContain('Free for now. No plans. No card.')
   expect(html).toContain('for now, for everyone')
   expect(html).toContain('no subscription plans, paid tiers, billing or payment-based limits')
-  expect(html).toContain('Start for free')
+  expect(html).toContain('Get started')
   // No old paid plan names, prices or checkout wording.
   expect(html).not.toContain('Solo')
   expect(html).not.toContain('Business')
@@ -70,83 +70,170 @@ test('pricing page shows a free product with no paid tiers or billing wording', 
   expect(html).not.toContain('Popular')
 })
 
-const onboardingData = {
-  workspace: { id: 'ws-1', name: 'Team Alpha', type: 'organization', role: 'owner' },
-  steps: [
-    {
-      key: 'workspace',
-      title: 'Create or select a workspace',
-      description: 'Workspaces keep data separate.',
-      complete: true,
-      userConfirmedOnly: false,
-      evidence: 'Active workspace "Team Alpha" (owner).',
-      actionHref: '/dashboard/settings',
-      actionLabel: 'Workspace settings',
-    },
-    {
-      key: 'github_app',
-      title: 'Install the DiffGuard GitHub App',
-      description: 'Install the App.',
-      complete: false,
-      userConfirmedOnly: false,
-      evidence: 'No active GitHub App installation in this workspace.',
-      actionHref: '/dashboard/repositories',
-      actionLabel: 'Install GitHub App',
-    },
-    {
-      key: 'nvidia_key',
-      title: 'Configure the NVIDIA API key',
-      description: 'Add NVIDIA_API_KEY as a GitHub Actions secret.',
-      complete: true,
-      userConfirmedOnly: true,
-      evidence: 'Confirmed by @alice on 2026-12-24. DiffGuard cannot read repository secrets, so this is not independently verified.',
-      actionHref: '/dashboard/ai-providers',
-      actionLabel: 'NVIDIA key setup',
-    },
-  ],
-  completedSteps: 2,
-  trackedSteps: 3,
-  allComplete: false,
-  nextStepKey: 'github_app',
-  guidance: [
-    { key: 'open_review', title: 'Open the resulting review', description: 'Open Reviews.', href: '/dashboard/reviews' },
-    { key: 'understand_results', title: 'Understand Auto-Fix and independent verification', description: 'Evidence is separate.', href: '/dashboard/verification' },
-  ],
-  github: { appConfigured: true, webhookConfigured: false, installationHref: '/api/v1/workspaces/ws-1/github/install/start' },
-  nvidia: { secretName: 'NVIDIA_API_KEY', status: 'active', confirmedAt: '2026-12-24T10:00:00.000Z', confirmedByLogin: 'alice' },
-  repositories: [
-    {
-      id: 'repo-1',
-      fullName: 'acme-org/api',
-      workflowSecretsUrl: 'https://github.com/acme-org/api/settings/secrets/actions',
-      actionsUrl: 'https://github.com/acme-org/api/actions',
-    },
-  ],
+const onboardingRepo = {
+  id: 'repo-1',
+  owner: 'acme-org',
+  name: 'api',
+  fullName: 'acme-org/api',
+  private: true,
+  visibility: 'private' as const,
+  defaultBranch: 'main',
+  githubAccess: 'granted' as const,
+  connectionState: 'connected' as const,
+  status: 'active' as const,
+  connected: true,
+  available: true,
+  selected: true,
+  actionCredential: null,
+  links: {
+    github: 'https://github.com/acme-org/api',
+    pulls: 'https://github.com/acme-org/api/pulls',
+    actions: 'https://github.com/acme-org/api/actions',
+    settings: 'https://github.com/acme-org/api/settings',
+    workflowSecrets: 'https://github.com/acme-org/api/settings/secrets/actions',
+  },
 }
 
-test('onboarding page shows evidence, progress, copyable workflow and troubleshooting', () => {
+const onboardingData = {
+  workspace: { id: 'ws-1', name: 'Team Alpha', type: 'organization', role: 'owner' },
+  generatedAt: '2026-12-24T10:00:00.000Z',
+  steps: [
+    {
+      key: 'github_app',
+      title: 'Connect your GitHub account',
+      description: 'Install the GitHub App.',
+      status: 'completed' as const,
+      complete: true,
+      userConfirmedOnly: false,
+      evidence: 'Signed in with GitHub as @alice. 1 active installation in this workspace.',
+      updatedAt: '2026-12-24T09:00:00.000Z',
+      issue: null,
+      issueCode: null,
+      actionHref: 'https://github.com/settings/installations/777',
+      actionLabel: 'Manage GitHub App access',
+      actionExternal: true,
+    },
+    {
+      key: 'select_repository',
+      title: 'Choose a repository',
+      description: 'Select one repository.',
+      status: 'completed' as const,
+      complete: true,
+      userConfirmedOnly: false,
+      evidence: 'acme-org/api is connected to this workspace.',
+      issue: null,
+      issueCode: null,
+      actionHref: '/dashboard/onboarding#select_repository',
+      actionLabel: 'Change repository',
+      actionExternal: false,
+    },
+    {
+      key: 'action_credential',
+      title: 'Create your repository credential',
+      description: 'Create a one-time credential.',
+      status: 'in_progress' as const,
+      complete: false,
+      userConfirmedOnly: false,
+      evidence: 'No active Action credential on acme-org/api.',
+      issue: 'Create the repository credential.',
+      issueCode: 'credential_missing',
+      actionHref: '/dashboard/onboarding#action_credential',
+      actionLabel: 'Create credential',
+      actionExternal: false,
+    },
+    {
+      key: 'actions_secrets',
+      title: 'Add your GitHub secrets',
+      description: 'Add both repository secrets.',
+      status: 'user_confirmed' as const,
+      complete: true,
+      userConfirmedOnly: true,
+      evidence: 'Confirmed by @alice. DiffGuard cannot read repository secrets, so this is user-confirmed and not independently verified.',
+      issue: null,
+      issueCode: null,
+      actionHref: 'https://github.com/acme-org/api/settings/secrets/actions',
+      actionLabel: 'Open GitHub secret settings',
+      actionExternal: true,
+    },
+    {
+      key: 'workflow',
+      title: 'Add the DiffGuard workflow',
+      description: 'Add the workflow file.',
+      status: 'in_progress' as const,
+      complete: false,
+      userConfirmedOnly: false,
+      evidence: 'No workflow run has reported to DiffGuard yet.',
+      issue: 'Add .github/workflows/ai-reviewer.yml and confirm it.',
+      issueCode: 'workflow_not_confirmed',
+      actionHref: '/dashboard/onboarding#workflow',
+      actionLabel: 'Add workflow',
+      actionExternal: false,
+    },
+    {
+      key: 'first_pull_request',
+      title: 'Open a pull request',
+      description: 'Open a pull request.',
+      status: 'not_started' as const,
+      complete: false,
+      userConfirmedOnly: false,
+      evidence: 'No pull request has been reported yet.',
+      issue: 'Add and confirm the DiffGuard workflow first.',
+      issueCode: 'requires_workflow',
+      actionHref: '/dashboard/onboarding#workflow',
+      actionLabel: 'Add workflow',
+      actionExternal: false,
+    },
+  ],
+  completedSteps: 3,
+  trackedSteps: 6,
+  allComplete: false,
+  nextStepKey: 'action_credential',
+  selectedRepositoryId: 'repo-1',
+  selectedRepository: onboardingRepo,
+  repositoriesEmptyReason: null,
+  confirmations: {
+    actionsSecrets: { repositoryId: 'repo-1', confirmedAt: '2026-12-24T10:00:00.000Z', confirmedByLogin: 'alice' },
+    workflow: null,
+  },
+  firstReview: null,
+  github: {
+    appConfigured: true,
+    webhookConfigured: true,
+    installationHref: '/api/v1/workspaces/ws-1/github/install/start?from=onboarding',
+    installSettingsUrl: 'https://github.com/settings/installations/777',
+    syncState: 'synced',
+    syncError: null,
+    installationRowId: 'inst-1',
+    installationId: 777,
+    installationStatus: 'active',
+    accountLogin: 'acme-org',
+    accountType: 'Organization',
+    signedInLogin: 'alice',
+  },
+  nvidia: { secretName: 'NVIDIA_API_KEY', status: 'active', confirmedAt: '2026-12-24T10:00:00.000Z', confirmedByLogin: 'alice' },
+  repositories: [onboardingRepo],
+  workflow: {
+    path: '.github/workflows/ai-reviewer.yml',
+    fileName: 'ai-reviewer.yml',
+    actionRepository: 'Oussamagrimida/AI-Code-reviewer-Github-Action',
+    actionRef: 'diffguard-phase2-phase3-integration',
+    dispatchUrl: 'https://github.com/acme-org/api/actions/workflows/ai-reviewer.yml',
+  },
+}
+
+test('onboarding page shows progress, checklist, current step and help link', () => {
   const html = renderToStaticMarkup(<OnboardingPage workspaceId="ws-1" initialOnboarding={onboardingData} />)
   expect(html).toContain('Setup progress')
-  expect(html).toContain('2 of 3 steps complete')
-  expect(html).toContain('Create or select a workspace')
-  expect(html).toContain('Active workspace &quot;Team Alpha&quot; (owner).')
-  expect(html).toContain('No active GitHub App installation in this workspace.')
+  expect(html).toContain('3 of 6 complete')
+  expect(html).toContain('Team Alpha')
+  expect(html).toContain('Create your repository credential')
+  expect(html).toContain('No active Action credential on acme-org/api.')
   expect(html).toContain('User confirmed')
   expect(html).toContain('not independently verified')
-  expect(html).toContain('Workflow example')
-  expect(html).toContain('.github/workflows/ai-review.yml')
-  expect(html).toContain('secrets.NVIDIA_API_KEY')
-  expect(html).toContain('secrets.DIFFGUARD_ACTION_TOKEN')
-  expect(html).toContain('https://your-diffguard-domain.example')
-  expect(html).toContain('Copy workflow')
-  expect(html).toContain('Required GitHub repository secrets')
-  expect(html).toContain('Troubleshooting')
-  expect(html).toContain('Open the resulting review')
-  expect(html).toContain('Understand Auto-Fix and independent verification')
-  expect(html).toContain('https://github.com/acme-org/api/settings/secrets/actions')
-  // Placeholders for secrets, not real values.
+  expect(html).toContain('Create credential')
+  expect(html).toContain('Need help? Read the setup guide')
+  expect(html).toContain('href="/docs"')
   expect(html).not.toContain('nvapi-')
-  // Only the placeholder dgac_<id>.<secret> text appears in instructions.
   expect(/dgac_[0-9a-f]{32}\./.test(html)).toBe(false)
 })
 
@@ -158,18 +245,23 @@ test('onboarding page does not invent completion when no steps are complete', ()
         ...onboardingData,
         completedSteps: 0,
         allComplete: false,
+        selectedRepositoryId: null,
+        selectedRepository: null,
+        repositories: [],
         steps: onboardingData.steps.map((step) => ({
           ...step,
+          status: 'not_started' as const,
           complete: false,
           userConfirmedOnly: false,
           evidence: 'No real record yet.',
+          issue: 'Start here.',
         })),
       }}
     />,
   )
-  expect(html).toContain('0 of 3 steps complete')
+  expect(html).toContain('0 of 6 complete')
   expect(html).not.toContain('Setup is complete')
-  expect(html).toContain('Not complete')
+  expect(html).toContain('Not started')
   expect(html).toContain('No real record yet.')
 })
 

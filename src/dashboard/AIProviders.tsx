@@ -1,9 +1,13 @@
-import { AlertTriangle, ArrowRight, Check, ExternalLink, KeyRound, RefreshCw } from 'lucide-react'
+import { ArrowRight, ExternalLink, KeyRound, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
+import { Button } from '../components/Button'
+import { Badge } from '../components/ui/Badge'
+import { Banner } from '../components/ui/Banner'
+import { Panel, PanelHeader } from '../components/ui/Panel'
 import { providersUi } from '../content'
 import { ApiError, apiRequest, apiPost } from '../lib/api'
-import { cx } from '../lib/cx'
+import { formatDate } from '../lib/format'
 import type { ApiRepository } from './Repositories'
 
 export type ProviderCredentialData = {
@@ -22,18 +26,6 @@ function statusText(status: ProviderCredentialData['status']): string {
   if (status === 'active') return providersUi.statusActive
   if (status === 'removed') return providersUi.statusRemoved
   return providersUi.statusNotConfigured
-}
-
-function formatDate(value: string | null): string {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isFinite(date.getTime()) ? date.toLocaleString() : value
-}
-
-function statusTone(status: ProviderCredentialData['status']): string {
-  if (status === 'active') return 'bg-ok/10 text-ok'
-  if (status === 'removed') return 'bg-accent-3/10 text-accent-3'
-  return 'bg-accent-2/10 text-accent-2'
 }
 
 export function ProvidersView({
@@ -71,54 +63,53 @@ export function ProvidersView({
   }
 
   return (
-    <div className="mt-6 flex flex-col gap-5">
-      {message ? (
-        <p role="status" className="depth relative flex items-start gap-2 rounded-control-lg bg-ok/[0.08] px-4 py-3 text-[13px] text-ok">
-          <Check className="mt-0.5 size-3.5 shrink-0" />
-          {message}
-        </p>
-      ) : null}
-      {error ? (
-        <p role="alert" className="depth relative flex items-start gap-2 rounded-control-lg bg-accent-3/[0.08] px-4 py-3 text-[13px] text-accent-3">
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-          {error}
-        </p>
-      ) : null}
+    <div className="mt-6 space-y-6">
+      {message ? <Banner tone="success">{message}</Banner> : null}
+      {error ? <Banner tone="danger">{error}</Banner> : null}
 
-      <section className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6">
+      <Panel>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="depth relative grid size-10 shrink-0 place-items-center rounded-[14px] bg-white/[0.04] text-muted">
-              <KeyRound className="size-4" />
+            <span className="grid size-10 shrink-0 place-items-center rounded-[12px] border border-line bg-panel-subtle text-muted">
+              <KeyRound className="size-4" aria-hidden />
             </span>
             <div className="min-w-0">
-              <h2 className="text-[16px] font-semibold tracking-[-0.015em]">{providersUi.title}</h2>
-              <p className="mt-0.5 text-[12px] text-faint">{providersUi.noKeyStored}</p>
+              <h2 className="text-[16px] font-semibold tracking-[-0.015em] text-fg">{providersUi.title}</h2>
+              <p className="mt-0.5 text-[12px] text-muted">{providersUi.noKeyStored}</p>
             </div>
           </div>
-          <span className={cx('rounded-[8px] px-2.5 py-1 text-[12px] font-medium', statusTone(credential.status))}>
+          <Badge
+            tone={
+              credential.status === 'active'
+                ? 'success'
+                : credential.status === 'removed'
+                  ? 'danger'
+                  : 'warning'
+            }
+            dot
+          >
             {statusText(credential.status)}
-          </span>
+          </Badge>
         </div>
 
         <dl className="mt-4 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-control bg-white/[0.02] px-3.5 py-3">
-            <dt className="text-[11px] text-faint">{providersUi.secretNameLabel}</dt>
-            <dd className="mt-1 font-mono text-[12px] text-fg">{credential.secretName}</dd>
+          <div className="rounded-[12px] border border-border-subtle bg-inset px-3.5 py-3">
+            <dt className="text-[12px] text-muted">{providersUi.secretNameLabel}</dt>
+            <dd className="mt-1 font-mono text-[13px] text-fg">{credential.secretName}</dd>
           </div>
-          <div className="rounded-control bg-white/[0.02] px-3.5 py-3">
-            <dt className="text-[11px] text-faint">{providersUi.confirmedAtLabel}</dt>
-            <dd className="mt-1 text-[12px] text-fg">{formatDate(credential.confirmedAt)}</dd>
+          <div className="rounded-[12px] border border-border-subtle bg-inset px-3.5 py-3">
+            <dt className="text-[12px] text-muted">{providersUi.confirmedAtLabel}</dt>
+            <dd className="mt-1 text-[13px] text-fg">{formatDate(credential.confirmedAt)}</dd>
           </div>
-          <div className="rounded-control bg-white/[0.02] px-3.5 py-3">
-            <dt className="text-[11px] text-faint">{providersUi.confirmedByLabel}</dt>
-            <dd className="mt-1 text-[12px] text-fg">
+          <div className="rounded-[12px] border border-border-subtle bg-inset px-3.5 py-3">
+            <dt className="text-[12px] text-muted">{providersUi.confirmedByLabel}</dt>
+            <dd className="mt-1 text-[13px] text-fg">
               {credential.confirmedByLogin ? `@${credential.confirmedByLogin}` : '—'}
             </dd>
           </div>
         </dl>
 
-        <div className="mt-4 rounded-control bg-white/[0.02] px-4 py-3">
+        <div className="mt-4 rounded-[12px] border border-border-subtle bg-panel-subtle px-4 py-3">
           <p className="text-[13px] font-medium text-fg">{providersUi.verificationTitle}</p>
           <p className="mt-1 text-[12px] leading-relaxed text-muted">{providersUi.verificationText}</p>
         </div>
@@ -127,32 +118,32 @@ export function ProvidersView({
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {credential.status === 'active' ? (
               <>
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => void act('confirm', providersUi.confirmedMessage)}
-                  disabled={busy}
-                  className="inline-flex h-10 items-center gap-2 rounded-control bg-white/[0.06] px-3.5 text-[13px] font-medium text-fg transition-colors hover:bg-white/[0.1] disabled:opacity-50"
+                  loading={busy}
                 >
                   {providersUi.replaceCta}
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
                   onClick={() => void act('remove', providersUi.removedMessage)}
                   disabled={busy}
-                  className="inline-flex h-10 items-center rounded-control px-3.5 text-[13px] text-muted transition-colors hover:bg-accent-3/10 hover:text-accent-3 disabled:opacity-50"
                 >
                   {providersUi.removeCta}
-                </button>
+                </Button>
               </>
             ) : (
-              <button
-                type="button"
+              <Button
+                size="sm"
                 onClick={() => void act('confirm', providersUi.confirmedMessage)}
-                disabled={busy}
-                className="inline-flex h-10 items-center gap-2 rounded-control bg-fg px-4 text-[13px] font-medium text-bg transition-colors hover:bg-white disabled:opacity-50"
+                loading={busy}
+                loadingLabel={providersUi.confirming}
               >
-                {busy ? providersUi.confirming : providersUi.confirmCta}
-              </button>
+                {providersUi.confirmCta}
+              </Button>
             )}
           </div>
         ) : (
@@ -162,50 +153,49 @@ export function ProvidersView({
           <h3 className="text-[13px] font-medium text-fg">{providersUi.rotationTitle}</h3>
           <p className="mt-1 text-[12px] leading-relaxed text-muted">{providersUi.rotationText}</p>
         </div>
-      </section>
+      </Panel>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6">
-          <h2 className="text-[16px] font-semibold tracking-[-0.015em]">{providersUi.manualTitle}</h2>
-          <p className="mt-1.5 text-[12px] leading-relaxed text-muted">{providersUi.manualText}</p>
-          <ol className="mt-4 flex flex-col gap-2 text-[13px] leading-relaxed text-muted">
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Panel>
+          <PanelHeader title={providersUi.manualTitle} description={providersUi.manualText} />
+          <ol className="mt-4 flex flex-col gap-2.5 text-[13px] leading-relaxed text-muted">
             {providersUi.steps.map((step, index) => (
               <li key={step} className="flex items-start gap-2.5">
-                <span className="round mt-0.5 grid size-5 shrink-0 place-items-center bg-white/[0.06] text-[11px] text-muted">
+                <span className="round mt-0.5 grid size-5 shrink-0 place-items-center bg-white/[0.08] text-[12px] font-medium text-fg">
                   {index + 1}
                 </span>
                 {step}
               </li>
             ))}
           </ol>
-          <div className="mt-4 rounded-control bg-white/[0.02] px-3.5 py-3">
+          <div className="mt-4 rounded-[12px] border border-border-subtle bg-inset px-3.5 py-3">
             <p className="text-[12px] font-medium text-fg">{providersUi.confirmTitle}</p>
             <p className="mt-1 text-[12px] leading-relaxed text-muted">{providersUi.confirmText}</p>
           </div>
-        </section>
+        </Panel>
 
-        <section className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6">
-          <h2 className="text-[16px] font-semibold tracking-[-0.015em]">{providersUi.repositoriesTitle}</h2>
+        <Panel>
+          <PanelHeader title={providersUi.repositoriesTitle} />
           {repositories.length === 0 ? (
             <p className="mt-3 text-[13px] text-muted">{providersUi.repositoriesEmpty}</p>
           ) : (
-            <ul className="mt-4 flex flex-col gap-2">
+            <ul className="mt-4 divide-y divide-border-subtle rounded-[12px] border border-border-subtle bg-inset">
               {repositories.map((repo) => (
                 <li
                   key={repo.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-white/[0.02] px-3.5 py-2.5"
+                  className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3"
                 >
-                  <span className="min-w-0 truncate text-[13px] font-medium text-fg">
+                  <span className="min-w-0 truncate font-mono text-[13px] font-medium text-fg">
                     {repo.owner}/{repo.name}
                   </span>
                   <a
                     href={repo.links?.workflowSecrets ?? `https://github.com/${repo.owner}/${repo.name}/settings/secrets/actions`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-[12px] font-medium text-accent-2 underline-offset-4 hover:underline"
+                    className="inline-flex items-center gap-1.5 text-[12px] font-medium text-accent hover:underline"
                   >
                     {providersUi.openSecretSettings}
-                    <ExternalLink className="size-3" />
+                    <ExternalLink className="size-3" aria-hidden />
                   </a>
                 </li>
               ))}
@@ -216,9 +206,9 @@ export function ProvidersView({
             className="mt-4 inline-flex items-center gap-1.5 text-[12px] text-muted transition-colors hover:text-fg"
           >
             {providersUi.openSecretSettingsHint}
-            <ArrowRight className="size-3" />
+            <ArrowRight className="size-3" aria-hidden />
           </a>
-        </section>
+        </Panel>
       </div>
     </div>
   )

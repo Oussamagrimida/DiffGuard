@@ -1,6 +1,8 @@
 import { ChevronDown, Plus } from 'lucide-react'
 import { useState } from 'react'
 
+import { Button } from '../components/Button'
+import { Input } from '../components/ui/Field'
 import { workspaceUi } from '../content'
 import { ApiError } from '../lib/api'
 import { cx } from '../lib/cx'
@@ -59,10 +61,22 @@ export function WorkspaceSwitcher({
   }
 
   return (
-    <div className={cx('flex flex-col gap-1.5', className)}>
-      <label className="text-[11px] text-faint" htmlFor="workspace-switcher">
-        {workspaceUi.label}
-      </label>
+    <div className={cx('flex flex-col gap-2', className)}>
+      <div className="flex items-center justify-between gap-2">
+        <label className="text-[12px] font-medium text-muted" htmlFor="workspace-switcher">
+          {workspaceUi.label}
+        </label>
+        {!creating ? (
+          <button
+            type="button"
+            onClick={() => setCreating(true)}
+            className="inline-flex min-h-7 items-center gap-1 rounded-[7px] px-1.5 text-[12px] text-muted transition-colors duration-[120ms] hover:bg-white/[0.06] hover:text-fg"
+          >
+            <Plus className="size-3.5" aria-hidden />
+            <span>{workspaceUi.newWorkspace}</span>
+          </button>
+        ) : null}
+      </div>
       <div className="relative">
         <select
           id="workspace-switcher"
@@ -70,60 +84,53 @@ export function WorkspaceSwitcher({
           disabled={busy}
           onChange={(event) => void handleSwitch(event.target.value)}
           aria-label={workspaceUi.switchLabel}
-          className="h-9 w-full appearance-none rounded-control border border-line bg-white/[0.03] pl-2.5 pr-7 text-[13px] text-fg outline-none focus:border-line-strong disabled:opacity-50"
+          className="h-11 w-full cursor-pointer appearance-none rounded-[10px] border border-line bg-inset pl-3 pr-8 text-[13px] font-medium text-fg transition-colors duration-[120ms] hover:border-line-strong focus:border-accent/65 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-50"
         >
           {workspaces.map((workspace) => (
-            <option key={workspace.id} value={workspace.id} className="bg-surface text-fg">
+            <option key={workspace.id} value={workspace.id} className="bg-panel text-fg">
               {workspace.name}
             </option>
           ))}
         </select>
-        <ChevronDown className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
+        <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
       </div>
-      {!creating ? (
-        <button
-          type="button"
-          onClick={() => setCreating(true)}
-          className="inline-flex items-center gap-1.5 self-start text-[12px] text-muted transition-colors hover:text-fg"
-        >
-          <Plus className="size-3.5" />
-          {workspaceUi.newWorkspace}
-        </button>
-      ) : (
-        <div className="mt-1 flex flex-col gap-1.5 rounded-control bg-white/[0.03] p-2">
-          <input
+      {creating ? (
+        <div className="flex flex-col gap-2 rounded-[10px] border border-line bg-inset p-2.5">
+          <Input
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder={workspaceUi.namePlaceholder}
             aria-label={workspaceUi.createTitle}
             maxLength={80}
-            className="h-8 w-full rounded-control border border-line bg-bg px-2 text-[12px] text-fg outline-none placeholder:text-faint focus:border-line-strong"
+            className="h-10 text-[13px]"
           />
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
+            <Button
+              size="sm"
               onClick={() => void handleCreate()}
-              disabled={busy || name.trim().length === 0}
-              className="inline-flex h-8 items-center rounded-control bg-fg px-2.5 text-[12px] font-medium text-bg transition-colors hover:bg-white disabled:opacity-50"
+              loading={busy}
+              loadingLabel={workspaceUi.creating}
+              disabled={name.trim().length === 0}
+              className="flex-1"
             >
-              {busy ? workspaceUi.creating : workspaceUi.createCta}
-            </button>
-            <button
-              type="button"
+              {workspaceUi.createCta}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => {
                 setCreating(false)
                 setName('')
                 setError(null)
               }}
-              className="inline-flex h-8 items-center rounded-control px-2 text-[12px] text-muted transition-colors hover:text-fg"
             >
               {workspaceUi.cancel}
-            </button>
+            </Button>
           </div>
         </div>
-      )}
+      ) : null}
       {error ? (
-        <p role="alert" className="text-[11px] leading-snug text-accent-3">
+        <p role="alert" className="text-[12px] leading-snug text-danger">
           {error}
         </p>
       ) : null}

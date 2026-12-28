@@ -1,7 +1,6 @@
-import { motion } from 'motion/react'
-import { ArrowRight, Sparkles } from 'lucide-react'
+import { motion, useReducedMotion } from 'motion/react'
+import { ArrowRight, ShieldCheck } from 'lucide-react'
 
-import { Aurora } from '../components/Aurora'
 import { Button } from '../components/Button'
 import { Container } from '../components/Container'
 import { DashboardMock } from '../components/DashboardMock'
@@ -13,33 +12,36 @@ const ease = [0.22, 1, 0.36, 1] as const
 export function Hero() {
   const [line1, line2] = hero.title
   const session = useSession()
+  const reduceMotion = useReducedMotion()
   const signedIn = session.status === 'ready' && session.me !== null
   const pending = session.status === 'loading' || session.status === 'error'
+  const fade = (delay: number) => ({
+    initial: reduceMotion ? false : { opacity: 0, y: 14 },
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: 0.6, delay, ease },
+  })
+
   return (
-    <section className="relative overflow-hidden pt-36 pb-10 sm:pt-44">
-      <Aurora />
-      <div aria-hidden className="grid-lines absolute inset-x-0 top-0 h-[720px]" />
-      <div aria-hidden className="noise pointer-events-none absolute inset-0" />
+    <section className="relative overflow-hidden pt-32 pb-10 sm:pt-40">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 h-[620px] bg-[radial-gradient(45%_50%_at_50%_0%,rgb(255_122_69/0.12),transparent)]"
+      />
+      <div aria-hidden className="grid-lines absolute inset-x-0 top-0 h-[640px]" />
 
       <Container className="relative">
         <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
-          <motion.a
-            href={hero.badgeHref}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease }}
-            className="depth relative inline-flex h-8 items-center gap-2 rounded-[12px] bg-white/[0.04] pl-2 pr-3 text-[13px] text-muted backdrop-blur transition-colors hover:text-fg"
+          <motion.p
+            {...fade(0)}
+            className="inline-flex h-8 items-center gap-2 rounded-[12px] bg-white/[0.04] px-3 text-[13px] text-muted"
           >
-            <Sparkles className="size-3.5 text-accent" />
-            {hero.badge}
-            <ArrowRight className="size-3.5" />
-          </motion.a>
+            <ShieldCheck className="size-3.5 text-accent" />
+            {hero.eyebrow}
+          </motion.p>
 
           <motion.h1
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, delay: 0.1, ease }}
-            className="mt-6 text-balance text-[40px] font-semibold leading-[1.04] tracking-[-0.035em] sm:text-[64px] sm:leading-[1.02] md:text-[76px]"
+            {...fade(0.08)}
+            className="mt-6 text-balance text-[40px] font-semibold leading-[1.04] tracking-[-0.035em] sm:text-[62px] sm:leading-[1.02] md:text-[72px]"
           >
             {line1}
             <br className="hidden sm:block" />{' '}
@@ -49,25 +51,18 @@ export function Hero() {
           </motion.h1>
 
           <motion.p
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, delay: 0.2, ease }}
-            className="mt-6 max-w-xl text-pretty text-[17px] leading-relaxed text-muted sm:text-[19px]"
+            {...fade(0.16)}
+            className="mt-6 max-w-2xl text-pretty text-[17px] leading-relaxed text-muted sm:text-[19px]"
           >
             {hero.description}
           </motion.p>
 
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, delay: 0.3, ease }}
+            {...fade(0.24)}
             className="mt-8 flex w-full flex-col items-center gap-3 sm:w-auto sm:flex-row"
           >
             {pending ? (
-              <span
-                aria-hidden
-                className="h-13 w-full animate-pulse rounded-control-lg bg-white/[0.06] sm:w-44"
-              />
+              <span aria-hidden className="h-13 w-full animate-pulse rounded-control-lg bg-white/[0.06] sm:w-44" />
             ) : (
               <Button
                 size="lg"
@@ -82,29 +77,27 @@ export function Hero() {
               {hero.secondary.label}
             </Button>
           </motion.div>
-          <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.8, delay: 0.5 }}
-            className="mt-4 text-[13px] text-faint"
-          >
+          <motion.p {...fade(0.32)} className="mt-4 text-[13px] text-faint">
             {hero.footnote}
           </motion.p>
         </div>
 
         <motion.div
-          initial={{ opacity: 0, y: 40, rotateX: 12 }}
-          animate={{ opacity: 1, y: 0, rotateX: 0 }}
-          transition={{ duration: 1.1, delay: 0.35, ease }}
-          style={{ transformPerspective: 1400 }}
-          className="relative mx-auto mt-16 max-w-[1040px] sm:mt-20"
+          initial={reduceMotion ? false : { opacity: 0, y: 28 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.7, delay: 0.3, ease }}
+          className="relative mx-auto mt-14 max-w-[1060px] sm:mt-16"
         >
+          <div className="mb-3 flex items-center justify-center">
+            <span className="inline-flex h-7 items-center rounded-[8px] border border-line bg-surface/80 px-2.5 text-[11px] text-muted">
+              {hero.demoLabel}
+            </span>
+          </div>
+          <DashboardMock />
           <div
             aria-hidden
-            className="absolute -inset-x-10 -top-10 bottom-0 -z-10 rounded-[40px] bg-[radial-gradient(60%_50%_at_50%_0%,rgb(255_122_69/0.22),transparent)] blur-2xl"
+            className="pointer-events-none absolute inset-x-0 -bottom-px h-32 bg-gradient-to-t from-bg to-transparent"
           />
-          <DashboardMock />
-          <div aria-hidden className="pointer-events-none absolute inset-x-0 -bottom-px h-40 bg-gradient-to-t from-bg to-transparent" />
         </motion.div>
       </Container>
     </section>

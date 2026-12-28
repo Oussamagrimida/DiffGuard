@@ -1,9 +1,15 @@
-import { AlertTriangle, Check, Copy, RefreshCw, UserMinus, UserPlus } from 'lucide-react'
+import { RefreshCw, UserMinus, UserPlus } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
+import { Button } from '../components/Button'
+import { Badge } from '../components/ui/Badge'
+import { Banner } from '../components/ui/Banner'
+import { CopyButton } from '../components/ui/CopyButton'
+import { Field, Input, Select } from '../components/ui/Field'
+import { Panel, PanelHeader } from '../components/ui/Panel'
 import { workspaceUi } from '../content'
 import { ApiError, apiRequest, apiPost } from '../lib/api'
-import { cx } from '../lib/cx'
+import { formatDate } from '../lib/format'
 
 export type TeamMember = {
   userId: string
@@ -28,11 +34,6 @@ export function roleLabel(role: string): string {
   if (role === 'owner') return workspaceUi.roleOwner
   if (role === 'admin') return workspaceUi.roleAdmin
   return workspaceUi.roleMember
-}
-
-function formatDate(value: string): string {
-  const date = new Date(value.includes('T') ? value : `${value.replace(' ', 'T')}Z`)
-  return Number.isFinite(date.getTime()) ? date.toLocaleString() : value
 }
 
 function TeamView({
@@ -65,7 +66,6 @@ function TeamView({
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [invitePath, setInvitePath] = useState<string | null>(initialInvitePath ?? null)
-  const [copied, setCopied] = useState(false)
 
   async function run(key: string, fn: () => Promise<void>, successMessage?: string) {
     if (busy) return
@@ -93,7 +93,6 @@ function TeamView({
         { email, role: inviteRole },
       )
       setInvitePath(result.invitePath)
-      setCopied(false)
       setEmail('')
       await actions.invite(email, inviteRole).catch(() => {})
     } catch (err) {
@@ -103,39 +102,19 @@ function TeamView({
     }
   }
 
-  async function copyInvite() {
-    if (!invitePath) return
-    const full = `${window.location.origin}${invitePath}`
-    try {
-      await navigator.clipboard.writeText(full)
-      setCopied(true)
-    } catch {
-      setCopied(false)
-    }
-  }
-
   return (
     <div className="mt-6 flex flex-col gap-5">
-      {message ? (
-        <p role="status" className="depth relative flex items-start gap-2 rounded-control-lg bg-ok/[0.08] px-4 py-3 text-[13px] text-ok">
-          <Check className="mt-0.5 size-3.5 shrink-0" />
-          {message}
-        </p>
-      ) : null}
-      {error ? (
-        <p role="alert" className="depth relative flex items-start gap-2 rounded-control-lg bg-accent-3/[0.08] px-4 py-3 text-[13px] text-accent-3">
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-          {error}
-        </p>
-      ) : null}
+      {message ? <Banner tone="success">{message}</Banner> : null}
+      {error ? <Banner tone="danger">{error}</Banner> : null}
 
-      <section className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6">
-        <h2 className="text-[16px] font-semibold tracking-[-0.015em]">{workspaceUi.membersTitle}</h2>
-        <p className="mt-1 text-[12px] text-muted">{workspaceUi.permissionNote}</p>
+      <Panel padding="none" className="overflow-hidden">
+        <div className="border-b border-line px-4 py-4 sm:px-5">
+          <PanelHeader title={workspaceUi.membersTitle} description={workspaceUi.permissionNote} />
+        </div>
         {members.length === 0 ? (
-          <p className="mt-4 text-[13px] text-muted">{workspaceUi.membersEmpty}</p>
+          <p className="px-4 py-6 text-[13px] text-muted sm:px-5">{workspaceUi.membersEmpty}</p>
         ) : (
-          <ul className="mt-4 flex flex-col gap-2">
+          <ul className="divide-y divide-border-subtle">
             {members.map((member) => {
               const self = member.userId === currentUserId
               const isOwnerRow = member.role === 'owner'
@@ -146,37 +125,21 @@ function TeamView({
               return (
                 <li
                   key={member.userId}
-                  className="depth relative flex flex-wrap items-center justify-between gap-3 rounded-control bg-white/[0.02] px-4 py-3"
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5"
                 >
                   <div className="min-w-0">
                     <p className="flex flex-wrap items-center gap-2 text-[14px] font-medium text-fg">
                       {member.name}
-                      <span className="text-[12px] font-normal text-faint">@{member.githubLogin}</span>
-                      {self ? (
-                        <span className="rounded-[8px] bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-muted">
-                          {workspaceUi.youLabel}
-                        </span>
-                      ) : null}
+                      <span className="text-[12px] font-normal text-muted">@{member.githubLogin}</span>
+                      {self ? <Badge tone="neutral">{workspaceUi.youLabel}</Badge> : null}
                     </p>
                     <p className="mt-0.5 text-[12px] text-faint">
                       {member.email ?? 'No email'} · {workspaceUi.joinedLabel} {formatDate(member.joinedAt)}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={cx(
-                        'rounded-[8px] px-2.5 py-1 text-[12px] font-medium capitalize',
-                        member.role === 'owner'
-                          ? 'bg-accent/10 text-accent'
-                          : member.role === 'admin'
-                            ? 'bg-accent-2/10 text-accent-2'
-                            : 'bg-white/[0.06] text-muted',
-                      )}
-                    >
-                      {roleLabel(member.role)}
-                    </span>
                     {canChangeRole ? (
-                      <select
+                      <Select
                         aria-label={`${workspaceUi.changeRoleCta}: ${member.githubLogin}`}
                         value={member.role}
                         disabled={busy !== null}
@@ -190,15 +153,28 @@ function TeamView({
                             await actions.changeRole(member.userId, event.target.value as 'admin' | 'member')
                           })
                         }
-                        className="h-9 rounded-control border border-line bg-white/[0.03] px-2 text-[12px] text-fg"
+                        className="h-10 w-32 text-[13px]"
                       >
                         <option value="member">{workspaceUi.roleMember}</option>
                         <option value="admin">{workspaceUi.roleAdmin}</option>
-                      </select>
-                    ) : null}
+                      </Select>
+                    ) : (
+                      <Badge
+                        tone={
+                          member.role === 'owner'
+                            ? 'accent'
+                            : member.role === 'admin'
+                              ? 'warning'
+                              : 'neutral'
+                        }
+                      >
+                        {roleLabel(member.role)}
+                      </Badge>
+                    )}
                     {canRemove || canLeave ? (
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost"
+                        size="sm"
                         disabled={busy !== null}
                         onClick={() =>
                           void run(
@@ -216,11 +192,11 @@ function TeamView({
                             },
                           )
                         }
-                        className="inline-flex h-9 items-center gap-1.5 rounded-control px-3 text-[12px] text-muted transition-colors hover:bg-accent-3/10 hover:text-accent-3 disabled:opacity-50"
+                        className="hover:bg-danger/10 hover:text-danger"
                       >
-                        <UserMinus className="size-3.5" />
+                        <UserMinus />
                         {self ? workspaceUi.removeSelfCta : workspaceUi.removeCta}
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
                 </li>
@@ -228,67 +204,65 @@ function TeamView({
             })}
           </ul>
         )}
-        <p className="mt-3 text-[12px] text-faint">{workspaceUi.ownerProtected}</p>
-      </section>
+        <div className="border-t border-border-subtle bg-panel-subtle/40 px-4 py-3 text-[12px] text-faint sm:px-5">
+          {workspaceUi.ownerProtected}
+        </div>
+      </Panel>
 
       {canManage ? (
-        <section className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6">
-          <h2 className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.015em]">
-            <UserPlus className="size-4 text-muted" />
-            {workspaceUi.inviteTitle}
-          </h2>
-          <p className="mt-1.5 max-w-3xl text-[13px] leading-relaxed text-muted">{workspaceUi.inviteText}</p>
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
-            <label className="flex min-w-0 flex-1 flex-col gap-1 text-[12px] text-muted">
-              {workspaceUi.inviteEmailLabel}
-              <input
+        <Panel>
+          <PanelHeader
+            title={workspaceUi.inviteTitle}
+            description={workspaceUi.inviteText}
+            actions={<UserPlus className="size-4 text-muted" aria-hidden />}
+          />
+          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+            <Field label={workspaceUi.inviteEmailLabel} htmlFor="invite-email" className="min-w-0 flex-1">
+              <Input
+                id="invite-email"
                 type="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 placeholder={workspaceUi.inviteEmailPlaceholder}
-                className="h-10 rounded-control border border-line bg-white/[0.03] px-3 text-[13px] text-fg outline-none placeholder:text-faint focus:border-line-strong"
               />
-            </label>
-            <label className="flex flex-col gap-1 text-[12px] text-muted">
-              {workspaceUi.inviteRoleLabel}
-              <select
+            </Field>
+            <Field label={workspaceUi.inviteRoleLabel} htmlFor="invite-role" className="sm:w-40">
+              <Select
+                id="invite-role"
                 value={inviteRole}
                 onChange={(event) => setInviteRole(event.target.value as 'admin' | 'member')}
-                className="h-10 rounded-control border border-line bg-white/[0.03] px-3 text-[13px] text-fg outline-none focus:border-line-strong"
               >
                 <option value="member">{workspaceUi.inviteRoleMember}</option>
                 {isOwner ? <option value="admin">{workspaceUi.inviteRoleAdmin}</option> : null}
-              </select>
-            </label>
-            <button
-              type="button"
+              </Select>
+            </Field>
+            <Button
               onClick={() => void handleInvite()}
+              loading={busy === 'invite'}
+              loadingLabel={workspaceUi.inviting}
               disabled={busy !== null || email.trim().length === 0}
-              className="inline-flex h-10 items-center justify-center rounded-control bg-fg px-4 text-[13px] font-medium text-bg transition-colors hover:bg-white disabled:opacity-50"
             >
-              {busy === 'invite' ? workspaceUi.inviting : workspaceUi.inviteCta}
-            </button>
+              {workspaceUi.inviteCta}
+            </Button>
           </div>
           {!isOwner ? <p className="mt-2 text-[12px] text-faint">{workspaceUi.inviteAdminRestricted}</p> : null}
 
           {invitePath ? (
-            <div className="mt-4 rounded-control bg-ok/[0.06] p-4" role="status">
+            <div className="mt-4 rounded-[12px] border border-ok/25 bg-ok/8 p-4" role="status">
               <h3 className="text-[14px] font-medium text-fg">{workspaceUi.inviteCreatedTitle}</h3>
               <p className="mt-1 text-[12px] text-muted">{workspaceUi.inviteCreatedText}</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <code className="min-w-0 flex-1 break-all rounded-control bg-white/[0.04] px-3 py-2 font-mono text-[12px] text-fg">
+                <code className="min-w-0 flex-1 break-all rounded-[9px] bg-inset px-3 py-2 font-mono text-[12px] text-fg">
                   {`${typeof window !== 'undefined' ? window.location.origin : ''}${invitePath}`}
                 </code>
-                <button
-                  type="button"
-                  onClick={() => void copyInvite()}
-                  className="inline-flex h-10 items-center gap-2 rounded-control bg-white/[0.06] px-3.5 text-[13px] font-medium text-fg transition-colors hover:bg-white/[0.1]"
-                >
-                  <Copy className="size-3.5" />
-                  {copied ? workspaceUi.inviteCopied : workspaceUi.inviteCopyCta}
-                </button>
+                <CopyButton
+                  value={`${typeof window !== 'undefined' ? window.location.origin : ''}${invitePath}`}
+                  label={workspaceUi.inviteCopyCta}
+                  copiedLabel={workspaceUi.inviteCopied}
+                  toastMessage="Invitation link copied"
+                />
               </div>
-              <p className="mt-2 text-[12px] text-accent-2">{workspaceUi.inviteEmailNotSent}</p>
+              <p className="mt-2 text-[12px] text-warning">{workspaceUi.inviteEmailNotSent}</p>
             </div>
           ) : null}
 
@@ -328,7 +302,7 @@ function TeamView({
               </ul>
             )}
           </div>
-        </section>
+        </Panel>
       ) : null}
     </div>
   )

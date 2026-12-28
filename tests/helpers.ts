@@ -531,3 +531,18 @@ export async function sendWebhook(
     env,
   )
 }
+
+export function createMockRateLimiter(limit: number, options: { throwError?: boolean } = {}) {
+  const counts = new Map<string, number>()
+  const keys: string[] = []
+  const limiter: RateLimit = {
+    async limit({ key }: { key: string }) {
+      keys.push(key)
+      if (options.throwError) throw new Error('Simulated limiter outage')
+      const next = (counts.get(key) ?? 0) + 1
+      counts.set(key, next)
+      return { success: next <= limit }
+    },
+  }
+  return { limiter, counts, keys }
+}

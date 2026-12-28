@@ -1,15 +1,16 @@
 import { Container } from '../components/Container'
 import { Logo } from '../components/Logo'
-import { footer } from '../content'
+import { brand, footer } from '../content'
 
 export function Footer() {
   return (
-    <footer className="pb-10 pt-20">
+    <footer className="pb-10 pt-16">
       <Container>
-        <div className="grid gap-12 md:grid-cols-[1.4fr_repeat(4,1fr)]">
+        <div className="grid gap-10 md:grid-cols-[1.4fr_repeat(4,1fr)]">
           <div>
             <Logo />
             <p className="mt-4 max-w-xs text-[14px] leading-relaxed text-muted">{footer.blurb}</p>
+            <p className="mt-3 text-[13px] text-faint">{brand.tagline}</p>
           </div>
           {footer.columns.map((col) => (
             <div key={col.title}>
@@ -18,7 +19,11 @@ export function Footer() {
                 {col.links.map((link) => (
                   <li key={link.label}>
                     {link.href ? (
-                      <a href={link.href} className="text-[14px] text-muted transition-colors hover:text-fg">
+                      <a
+                        href={link.href}
+                        {...(link.external ? { target: '_blank', rel: 'noreferrer' } : {})}
+                        className="text-[14px] text-muted transition-colors hover:text-fg"
+                      >
                         {link.label}
                       </a>
                     ) : (
@@ -30,9 +35,9 @@ export function Footer() {
             </div>
           ))}
         </div>
-        <div className="mt-16 flex flex-col-reverse items-start justify-between gap-4 border-t border-line pt-6 sm:flex-row sm:items-center">
+        <div className="mt-12 flex flex-col-reverse items-start justify-between gap-4 border-t border-line pt-6 sm:flex-row sm:items-center">
           <p className="text-[13px] text-faint">{footer.legal}</p>
-          <p className="text-[13px] text-faint">Review the change. Verify the fix.</p>
+          <p className="text-[13px] text-faint">Free for now. No plans, no card and no paid tiers.</p>
         </div>
       </Container>
     </footer>

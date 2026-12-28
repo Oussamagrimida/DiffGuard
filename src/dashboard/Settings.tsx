@@ -1,6 +1,9 @@
-import { AlertTriangle, Check } from 'lucide-react'
 import { useState } from 'react'
 
+import { Button } from '../components/Button'
+import { Banner } from '../components/ui/Banner'
+import { Field, Input } from '../components/ui/Field'
+import { Panel, PanelHeader } from '../components/ui/Panel'
 import { settingsUi, workspaceUi } from '../content'
 import { ApiError, apiRequest, apiPost } from '../lib/api'
 import type { Me } from '../lib/session'
@@ -37,36 +40,24 @@ export function SettingsView({ me, onRenamed }: { me: Me; onRenamed?: () => Prom
   }
 
   return (
-    <div className="mt-6 flex flex-col gap-5">
-      <p className="depth relative rounded-control-lg bg-white/[0.03] px-4 py-3 text-[13px] text-muted">
-        {settingsUi.freeNotice}
-      </p>
+    <div className="mt-6 space-y-6">
+      <Banner tone="neutral">{settingsUi.freeNotice}</Banner>
 
-      {message ? (
-        <p role="status" className="depth relative flex items-start gap-2 rounded-control-lg bg-ok/[0.08] px-4 py-3 text-[13px] text-ok">
-          <Check className="mt-0.5 size-3.5 shrink-0" />
-          {message}
-        </p>
-      ) : null}
-      {error ? (
-        <p role="alert" className="depth relative flex items-start gap-2 rounded-control-lg bg-accent-3/[0.08] px-4 py-3 text-[13px] text-accent-3">
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-          {error}
-        </p>
-      ) : null}
+      {message ? <Banner tone="success">{message}</Banner> : null}
+      {error ? <Banner tone="danger">{error}</Banner> : null}
 
-      <section className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6">
-        <h2 className="text-[16px] font-semibold tracking-[-0.015em]">{settingsUi.workspaceTitle}</h2>
+      <Panel>
+        <PanelHeader title={settingsUi.workspaceTitle} />
         <dl className="mt-4 grid gap-3 sm:grid-cols-2">
-          <div className="rounded-control bg-white/[0.02] px-3.5 py-3">
-            <dt className="text-[11px] text-faint">{settingsUi.typeLabel}</dt>
-            <dd className="mt-1 text-[13px] text-fg">
+          <div className="rounded-[12px] border border-border-subtle bg-inset px-3.5 py-3">
+            <dt className="text-[12px] text-muted">{settingsUi.typeLabel}</dt>
+            <dd className="mt-1 text-[14px] font-medium text-fg">
               {me.workspace.type === 'personal' ? workspaceUi.typePersonal : workspaceUi.typeOrganization}
             </dd>
           </div>
-          <div className="rounded-control bg-white/[0.02] px-3.5 py-3">
-            <dt className="text-[11px] text-faint">{settingsUi.roleLabel}</dt>
-            <dd className="mt-1 text-[13px] capitalize text-fg">
+          <div className="rounded-[12px] border border-border-subtle bg-inset px-3.5 py-3">
+            <dt className="text-[12px] text-muted">{settingsUi.roleLabel}</dt>
+            <dd className="mt-1 text-[14px] font-medium capitalize text-fg">
               {me.workspace.role === 'owner'
                 ? workspaceUi.roleOwner
                 : me.workspace.role === 'admin'
@@ -74,80 +65,64 @@ export function SettingsView({ me, onRenamed }: { me: Me; onRenamed?: () => Prom
                   : workspaceUi.roleMember}
             </dd>
           </div>
-          <div className="rounded-control bg-white/[0.02] px-3.5 py-3 sm:col-span-2">
-            <dt className="text-[11px] text-faint">{settingsUi.idLabel}</dt>
-            <dd className="mt-1 break-all font-mono text-[12px] text-muted">{me.workspace.id}</dd>
+          <div className="rounded-[12px] border border-border-subtle bg-inset px-3.5 py-3 sm:col-span-2">
+            <dt className="text-[12px] text-muted">{settingsUi.idLabel}</dt>
+            <dd className="mt-1 break-all font-mono text-[12px] text-fg/90">{me.workspace.id}</dd>
           </div>
         </dl>
 
-        <div className="mt-5">
-          <label className="flex flex-col gap-1 text-[12px] text-muted" htmlFor="workspace-name">
-            {settingsUi.nameLabel}
-            <input
+        <div className="mt-5 max-w-md space-y-3">
+          <Field
+            label={settingsUi.nameLabel}
+            htmlFor="workspace-name"
+            hint={!canManage ? settingsUi.ownerRequired : undefined}
+          >
+            <Input
               id="workspace-name"
               value={name}
               onChange={(event) => setName(event.target.value)}
               disabled={!canManage || busy}
               maxLength={80}
-              className="h-10 max-w-md rounded-control border border-line bg-white/[0.03] px-3 text-[13px] text-fg outline-none focus:border-line-strong disabled:opacity-60"
             />
-          </label>
+          </Field>
           {canManage ? (
-            <button
-              type="button"
+            <Button
               onClick={() => void saveName()}
-              disabled={busy || name.trim() === me.workspace.name}
-              className="mt-3 inline-flex h-10 items-center rounded-control bg-fg px-4 text-[13px] font-medium text-bg transition-colors hover:bg-white disabled:opacity-50"
+              loading={busy}
+              loadingLabel={settingsUi.saving}
+              disabled={name.trim() === me.workspace.name}
             >
-              {busy ? settingsUi.saving : settingsUi.saveNameCta}
-            </button>
-          ) : (
-            <p className="mt-2 text-[12px] text-faint">{settingsUi.ownerRequired}</p>
-          )}
+              {settingsUi.saveNameCta}
+            </Button>
+          ) : null}
         </div>
-      </section>
+      </Panel>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6">
-          <h2 className="text-[16px] font-semibold tracking-[-0.015em]">{settingsUi.accountTitle}</h2>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{settingsUi.accountText}</p>
-          <dl className="mt-4 flex flex-col gap-2 text-[13px]">
-            <div className="flex items-center justify-between gap-3 rounded-control bg-white/[0.02] px-3.5 py-2.5">
-              <dt className="text-faint">{settingsUi.nameLabelAccount}</dt>
-              <dd className="truncate text-fg">{me.user.name}</dd>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Panel>
+          <PanelHeader title={settingsUi.accountTitle} description={settingsUi.accountText} />
+          <dl className="mt-4 divide-y divide-border-subtle rounded-[12px] border border-border-subtle bg-inset text-[13px]">
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+              <dt className="text-muted">{settingsUi.nameLabelAccount}</dt>
+              <dd className="truncate font-medium text-fg">{me.user.name}</dd>
             </div>
-            <div className="flex items-center justify-between gap-3 rounded-control bg-white/[0.02] px-3.5 py-2.5">
-              <dt className="text-faint">{settingsUi.loginLabel}</dt>
-              <dd className="truncate text-fg">@{me.user.githubLogin}</dd>
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+              <dt className="text-muted">{settingsUi.loginLabel}</dt>
+              <dd className="truncate font-mono text-[12px] text-fg">@{me.user.githubLogin}</dd>
             </div>
-            <div className="flex items-center justify-between gap-3 rounded-control bg-white/[0.02] px-3.5 py-2.5">
-              <dt className="text-faint">{settingsUi.emailLabel}</dt>
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+              <dt className="text-muted">{settingsUi.emailLabel}</dt>
               <dd className="truncate text-fg">{me.user.email ?? 'Not available'}</dd>
             </div>
           </dl>
-          <SignOutAll />
-        </section>
+        </Panel>
 
-        <section className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6">
-          <h2 className="text-[16px] font-semibold tracking-[-0.015em]">{settingsUi.linksTitle}</h2>
-          <ul className="mt-4 flex flex-col gap-2 text-[13px]">
-            {[
-              { href: '/dashboard/team', label: settingsUi.teamLink },
-              { href: '/dashboard/onboarding', label: settingsUi.onboardingLink },
-              { href: '/dashboard/ai-providers', label: settingsUi.providersLink },
-              { href: '/dashboard/repositories', label: settingsUi.repositoriesLink },
-            ].map((link) => (
-              <li key={link.href}>
-                <a
-                  href={link.href}
-                  className="flex h-10 items-center rounded-control bg-white/[0.02] px-3.5 text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
-                >
-                  {link.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <Panel>
+          <PanelHeader title="Sessions" description={settingsUi.signOutAllText} />
+          <div className="mt-4">
+            <SignOutAll />
+          </div>
+        </Panel>
       </div>
     </div>
   )
@@ -171,17 +146,21 @@ function SignOutAll() {
   }
 
   return (
-    <div className="mt-4 border-t border-line pt-4">
-      <p className="text-[12px] text-faint">{settingsUi.signOutAllText}</p>
-      <button
-        type="button"
+    <div className="space-y-3">
+      <Button
+        variant="danger"
+        size="sm"
         onClick={() => void signOutAll()}
-        disabled={busy}
-        className="mt-2 inline-flex h-9 items-center rounded-control px-3 text-[12px] text-muted transition-colors hover:bg-accent-3/10 hover:text-accent-3 disabled:opacity-50"
+        loading={busy}
+        loadingLabel={settingsUi.signingOutAll}
       >
-        {busy ? settingsUi.signingOutAll : settingsUi.signOutAllCta}
-      </button>
-      {error ? <p role="alert" className="mt-1.5 text-[12px] text-accent-3">{error}</p> : null}
+        {settingsUi.signOutAllCta}
+      </Button>
+      {error ? (
+        <p role="alert" className="text-[12px] text-danger">
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }

@@ -15,9 +15,18 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { Button } from '../components/Button'
+import { Badge } from '../components/ui/Badge'
+import { Banner } from '../components/ui/Banner'
+import { EmptyState } from '../components/ui/EmptyState'
+import { Input } from '../components/ui/Field'
+import { Panel } from '../components/ui/Panel'
+import { Table, TableHead, TableRow } from '../components/ui/Table'
+import { Tabs } from '../components/ui/Tabs'
 import { dashboard } from '../content'
 import { ApiError, apiRequest } from '../lib/api'
 import { cx } from '../lib/cx'
+import { toneForStatus } from '../lib/status'
 
 type ReviewState = 'queued' | 'running' | 'completed' | 'failed'
 
@@ -276,6 +285,8 @@ function ReviewList({ workspaceId }: { workspaceId: string }) {
   const [status, setStatus] = useState<LoadStatus>('loading')
   const [reviews, setReviews] = useState<ReviewListItem[]>([])
   const [errorText, setErrorText] = useState(copy.loadError)
+  const [query, setQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | ReviewState>('all')
   const busyRef = useRef(false)
 
   const load = useCallback(
@@ -360,25 +371,204 @@ function ReviewList({ workspaceId }: { workspaceId: string }) {
     )
   }
 
+  const normalizedQuery = query.trim().toLowerCase()
+  const counts = {
+    all: reviews.length,
+    running: reviews.filter((r) => r.state === 'running' || r.state === 'queued').length,
+    completed: reviews.filter((r) => r.state === 'completed').length,
+    failed: reviews.filter((r) => r.state === 'failed').length,
+  }
+
+  const filtered = reviews.filter((review) => {
+    if (statusFilter === 'running' && review.state !== 'running' && review.state !== 'queued') return false
+    else if (statusFilter !== 'all' && statusFilter !== 'running' && review.state !== statusFilter) return false
+    if (!normalizedQuery) return true
+    const haystack = [
+      review.repository.owner,
+      review.repository.name,
+      String(review.pullRequest.number),
+      review.pullRequest.title,
+      review.headSha,
+    ]
+      .join(' ')
+      .toLowerCase()
+    return haystack.includes(normalizedQuery)
+  })
+
   return (
-    <div className="mt-6 flex flex-col gap-4">
-      {reviews.map((review) => (
-        <ReviewCard key={review.id} review={review} />
-      ))}
+    <div className="mt-6 space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <Tabs
+          value={statusFilter}
+          onChange={(val) => setStatusFilter(val as 'all' | ReviewState)}
+          ariaLabel="Filter reviews by status"
+          items={[
+            { value: 'all', label: 'All', count: counts.all },
+            { value: 'running', label: 'Running', count: counts.running },
+            { value: 'completed', label: 'Completed', count: counts.completed },
+            { value: 'failed', label: 'Failed', count: counts.failed },
+          ]}
+        />
+        <div className="flex items-center gap-3 sm:w-72">
+          <Input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search pull requests"
+            aria-label="Search pull requests"
+          />
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={<GitPullRequest />}
+          title="No matching reviews"
+          description="No reviews match these filters. Try clearing your search or status filter."
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setQuery('')
+                setStatusFilter('all')
+              }}
+            >
+              Reset filters
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          <div className="hidden md:block">
+            <Table>
+              <TableHead>
+                <tr>
+                  <th className="px-5 py-3 font-medium">Pull request</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Findings</th>
+                  <th className="px-4 py-3 font-medium">Updated</th>
+                  <th className="px-5 py-3 text-right font-medium">Actions</th>
+                </tr>
+              </TableHead>
+              <tbody>
+                {filtered.map((review) => (
+                  <TableRow key={review.id}>
+                    <td className="px-5 py-3.5">
+                      <p className="font-mono text-[12px] text-muted">
+                        {review.repository.owner}/{review.repository.name} #{review.pullRequest.number} ·{' '}
+                        {shortSha(review.headSha)}
+                      </p>
+                      <p className="mt-0.5 max-w-md truncate text-[13px] font-medium text-fg">
+                        {review.pullRequest.title}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <Badge tone={toneForStatus(review.state)} dot>
+                        {copy.state[review.state] ?? review.state}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3.5 tabular-nums text-[13px] text-muted">
+                      {review.findingsCount}
+                      {review.severityCounts.critical > 0 ? (
+                        <span className="ml-1.5 text-danger">({review.severityCounts.critical} critical)</span>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3.5 text-[12px] text-faint whitespace-nowrap">
+                      {formatDateTime(review.updatedAt)}
+                    </td>
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-3">
+                        <a
+                          href={review.pullRequest.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[12px] text-muted hover:text-fg"
+                        >
+                          PR
+                          <ExternalLink className="size-3" aria-hidden />
+                        </a>
+                        <a
+                          href={`/dashboard/reviews/${review.id}`}
+                          className="inline-flex items-center gap-1 text-[13px] font-medium text-accent hover:underline"
+                        >
+                          {dashboard.overview.viewReview}
+                          <ArrowRight className="size-3.5" aria-hidden />
+                        </a>
+                      </div>
+                    </td>
+                  </TableRow>
+                ))}
+              </tbody>
+            </Table>
+          </div>
+
+          <Panel padding="none" className="overflow-hidden md:hidden">
+            <ul className="divide-y divide-border-subtle">
+              {filtered.map((review) => (
+                <li key={review.id} className="px-4 py-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-mono text-[12px] text-muted">
+                        {review.repository.owner}/{review.repository.name} #{review.pullRequest.number}
+                      </p>
+                      <p className="mt-0.5 truncate text-[14px] font-medium text-fg">
+                        {review.pullRequest.title}
+                      </p>
+                    </div>
+                    <Badge tone={toneForStatus(review.state)} dot>
+                      {copy.state[review.state] ?? review.state}
+                    </Badge>
+                  </div>
+                  <div className="mt-2.5 flex items-center justify-between gap-2 text-[12px]">
+                    <span className="text-faint">
+                      {dashboard.overview.findingsCount(review.findingsCount)} · {formatDateTime(review.updatedAt)}
+                    </span>
+                    <a
+                      href={`/dashboard/reviews/${review.id}`}
+                      className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+                    >
+                      {dashboard.overview.viewReview}
+                      <ArrowRight className="size-3.5" aria-hidden />
+                    </a>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        </>
+      )}
     </div>
   )
 }
 
 function FindingCard({ finding }: { finding: ReviewFinding }) {
+  const [copied, setCopied] = useState(false)
+  const location = copy.lineLabel(finding.path, finding.line)
+  async function copyLocation() {
+    try {
+      await navigator.clipboard.writeText(location)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1500)
+    } catch {
+      setCopied(false)
+    }
+  }
   return (
     <article className="depth relative rounded-control bg-white/[0.02] p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 text-[14px] font-medium text-fg">
             <FileCode className="size-4 shrink-0 text-muted" />
-            <span className="break-all font-mono text-[13px]">
-              {copy.lineLabel(finding.path, finding.line)}
-            </span>
+            <button
+              type="button"
+              onClick={() => void copyLocation()}
+              className="break-all font-mono text-[13px] text-fg/90 underline-offset-4 hover:underline"
+              title="Copy file path"
+            >
+              {location}
+            </button>
+            <span className="text-[11px] text-faint">{copied ? 'Copied' : 'Copy'}</span>
           </p>
           <h4 className="mt-2 text-[14px] font-medium leading-snug text-fg">{finding.title}</h4>
         </div>
@@ -795,6 +985,15 @@ function VerificationSection({ autofix }: { autofix: ReviewAutofix }) {
           </div>
         )}
       </div>
+      <div className="mt-4 rounded-control bg-white/[0.02] px-3.5 py-3 text-[11px] text-faint">
+        <p className="font-medium text-muted">Verification states:</p>
+        <ul className="mt-1.5 flex flex-col gap-1">
+          <li>Passed — independent verification run succeeded.</li>
+          <li>Failed — independent verification ran and did not pass.</li>
+          <li>Not performed — no independent verification was run.</li>
+          <li>Unavailable — verification could not be completed.</li>
+        </ul>
+      </div>
       <p className="mt-3 text-[12px] text-faint">{copy.verificationCaution}</p>
     </section>
   )
@@ -922,165 +1121,161 @@ export function ReviewDetailView({
   const otherFindings = review.findings.filter((finding) => !copy.severityOrder.includes(finding.severity))
 
   return (
-    <div className="mt-6 flex flex-col gap-5">
+    <div className="mt-6 space-y-5">
       {back}
 
-      <section className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-faint">
-              <span className="inline-flex items-center gap-1.5">
-                <GitBranch className="size-3.5" />
-                {review.repository.owner}/{review.repository.name}
-              </span>
-              <span aria-hidden>·</span>
-              <span>#{review.pullRequest.number}</span>
-            </p>
-            <h2 className="mt-1.5 text-[20px] font-semibold tracking-[-0.02em]">{review.pullRequest.title}</h2>
-          </div>
-          <StatusBadge state={review.state} />
-        </div>
-
-        <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 rounded-control bg-white/[0.02] px-4 py-3 text-[12px] text-muted">
-          <span>
-            <span className="text-faint">{copy.commitLabel}:</span>{' '}
-            <span className="font-mono text-fg/90">{shortSha(review.headSha)}</span>
-          </span>
-          <span>
-            <span className="text-faint">{copy.createdLabel}:</span> {formatDateTime(review.createdAt)}
-          </span>
-          <span>
-            <span className="text-faint">{copy.updatedLabel}:</span> {formatDateTime(review.updatedAt)}
-          </span>
-          {review.workflowRun ? (
-            <span>
-              <span className="text-faint">{copy.workflowRun}:</span> #{review.workflowRun.runId}{' '}
-              {review.workflowRun.attempt > 1 ? `(${copy.workflowAttempt(review.workflowRun.attempt)})` : ''}
-              {review.workflowRun.conclusion ? ` · ${review.workflowRun.conclusion}` : ''}
-            </span>
-          ) : null}
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <a
-            href={review.pullRequest.url}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-10 items-center gap-2 rounded-control bg-white/[0.06] px-3.5 text-[13px] font-medium text-fg transition-colors hover:bg-white/[0.1]"
-          >
-            {copy.githubPrCta}
-            <ExternalLink className="size-3.5" />
-          </a>
-          {review.workflowRun?.url ? (
-            <a
-              href={review.workflowRun.url}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-10 items-center gap-2 rounded-control bg-white/[0.06] px-3.5 text-[13px] font-medium text-fg transition-colors hover:bg-white/[0.1]"
-            >
-              {copy.githubRunCta}
-              <ExternalLink className="size-3.5" />
-            </a>
-          ) : null}
-        </div>
-      </section>
-
-      {review.state === 'failed' ? (
-        <section
-          className="depth relative flex items-start gap-3 rounded-card bg-accent-3/[0.06] p-5 shadow-glow [--depth-edge:rgb(255_77_109/0.3)] sm:p-6"
-          role="alert"
-        >
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-accent-3" />
-          <div className="min-w-0">
-            <h3 className="text-[14px] font-semibold text-fg">{copy.failedTitle}</h3>
-            <p className="mt-1 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-muted">
-              {review.errorMessage || copy.failedFallback}
-            </p>
-          </div>
-        </section>
-      ) : (
-        <section className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6">
-          <h3 className="text-[15px] font-semibold tracking-[-0.015em]">{copy.summaryTitle}</h3>
-          <p className="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-muted">
-            {review.summary ?? copy.noSummary}
-          </p>
-        </section>
-      )}
-
-      {review.autofix ? (
-        <>
-          <AutofixSection autofix={review.autofix} />
-          <VerificationSection autofix={review.autofix} />
-        </>
-      ) : (
-        <section className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6">
-          <h3 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em]">
-            <Wrench className="size-4 text-muted" />
-            {copy.autofixTitle}
-          </h3>
-          <p className="mt-2 text-[13px] text-muted">{copy.autofixEmpty}</p>
-        </section>
-      )}
-
-      <section className="depth relative rounded-card bg-surface p-5 shadow-glow sm:p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em]">
-            <ShieldAlert className="size-4 text-muted" />
-            {copy.findingsTitle}
-          </h3>
-          <span className="rounded-[8px] bg-white/[0.06] px-2.5 py-1 text-[12px] text-muted">
-            {review.findingsCount}
-          </span>
-        </div>
-
-        {review.state === 'queued' || review.state === 'running' ? (
-          <p className="mt-4 rounded-control bg-white/[0.02] px-4 py-5 text-[13px] text-muted">
-            {copy.findingsPending}
-          </p>
-        ) : review.findings.length === 0 ? (
-          <p className="mt-4 rounded-control bg-white/[0.02] px-4 py-5 text-[13px] text-muted">
-            {copy.findingsEmpty}
-          </p>
-        ) : (
-          <div className="mt-4 flex flex-col gap-5">
-            {grouped.map((group) => (
-              <div key={group.severity}>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={cx(
-                      'rounded-[8px] border px-2 py-0.5 text-[11px] font-medium uppercase tracking-[0.04em]',
-                      severityTone(group.severity),
-                    )}
-                  >
-                    {copy.severity[group.severity] ?? group.severity}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+        <div className="order-2 space-y-5 lg:order-1 lg:col-span-8">
+          <Panel>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[12px] text-muted">
+                  <span className="inline-flex items-center gap-1.5">
+                    <GitBranch className="size-3.5" aria-hidden />
+                    {review.repository.owner}/{review.repository.name}
                   </span>
-                  <span className="text-[12px] text-faint">{group.findings.length}</span>
-                </div>
-                <div className="mt-2.5 flex flex-col gap-2.5">
-                  {group.findings.map((finding) => (
-                    <FindingCard key={finding.id} finding={finding} />
-                  ))}
-                </div>
+                  <span aria-hidden>·</span>
+                  <span>#{review.pullRequest.number}</span>
+                </p>
+                <h2 className="mt-1.5 text-[20px] font-semibold tracking-[-0.02em] text-fg">
+                  {review.pullRequest.title}
+                </h2>
               </div>
-            ))}
-            {otherFindings.length > 0 ? (
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="rounded-[8px] border border-white/[0.12] bg-white/[0.05] px-2 py-0.5 text-[11px] font-medium uppercase tracking-[0.04em] text-muted">
-                    {copy.severity.general}
-                  </span>
-                  <span className="text-[12px] text-faint">{otherFindings.length}</span>
-                </div>
-                <div className="mt-2.5 flex flex-col gap-2.5">
-                  {otherFindings.map((finding) => (
-                    <FindingCard key={finding.id} finding={finding} />
-                  ))}
-                </div>
+              <StatusBadge state={review.state} />
+            </div>
+
+            {review.state === 'failed' ? (
+              <Banner tone="danger" title={copy.failedTitle} className="mt-4">
+                <span className="whitespace-pre-wrap break-words">
+                  {review.errorMessage || copy.failedFallback}
+                </span>
+              </Banner>
+            ) : (
+              <div className="mt-4 border-t border-border-subtle pt-4">
+                <h3 className="text-[14px] font-semibold text-fg">{copy.summaryTitle}</h3>
+                <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-relaxed text-muted">
+                  {review.summary ?? copy.noSummary}
+                </p>
               </div>
-            ) : null}
-          </div>
-        )}
-      </section>
+            )}
+          </Panel>
+
+          {review.autofix ? (
+            <>
+              <AutofixSection autofix={review.autofix} />
+              <VerificationSection autofix={review.autofix} />
+            </>
+          ) : (
+            <Panel>
+              <h3 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] text-fg">
+                <Wrench className="size-4 text-muted" aria-hidden />
+                {copy.autofixTitle}
+              </h3>
+              <p className="mt-2 text-[13px] text-muted">{copy.autofixEmpty}</p>
+            </Panel>
+          )}
+
+          <Panel>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] text-fg">
+                <ShieldAlert className="size-4 text-muted" aria-hidden />
+                {copy.findingsTitle}
+              </h3>
+              <Badge tone="neutral">{review.findingsCount}</Badge>
+            </div>
+
+            {review.state === 'queued' || review.state === 'running' ? (
+              <p className="mt-4 rounded-[12px] border border-border-subtle bg-inset px-4 py-5 text-[13px] text-muted">
+                {copy.findingsPending}
+              </p>
+            ) : review.findings.length === 0 ? (
+              <p className="mt-4 rounded-[12px] border border-border-subtle bg-inset px-4 py-5 text-[13px] text-muted">
+                {copy.findingsEmpty}
+              </p>
+            ) : (
+              <div className="mt-4 flex flex-col gap-5">
+                {grouped.map((group) => (
+                  <div key={group.severity}>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={cx(
+                          'rounded-[8px] border px-2 py-0.5 text-[12px] font-medium uppercase tracking-[0.04em]',
+                          severityTone(group.severity),
+                        )}
+                      >
+                        {copy.severity[group.severity] ?? group.severity}
+                      </span>
+                      <span className="text-[12px] text-faint">{group.findings.length}</span>
+                    </div>
+                    <div className="mt-2.5 flex flex-col gap-2.5">
+                      {group.findings.map((finding) => (
+                        <FindingCard key={finding.id} finding={finding} />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                {otherFindings.length > 0 ? (
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-[8px] border border-white/[0.12] bg-white/[0.05] px-2 py-0.5 text-[12px] font-medium uppercase tracking-[0.04em] text-muted">
+                        {copy.severity.general}
+                      </span>
+                      <span className="text-[12px] text-faint">{otherFindings.length}</span>
+                    </div>
+                    <div className="mt-2.5 flex flex-col gap-2.5">
+                      {otherFindings.map((finding) => (
+                        <FindingCard key={finding.id} finding={finding} />
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </Panel>
+        </div>
+
+        <aside className="order-1 space-y-4 lg:sticky lg:top-20 lg:order-2 lg:col-span-4">
+          <Panel className="space-y-4">
+            <h3 className="text-[14px] font-semibold text-fg">Review evidence</h3>
+            <dl className="divide-y divide-border-subtle rounded-[12px] border border-border-subtle bg-inset text-[13px]">
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <dt className="text-muted">{copy.commitLabel}</dt>
+                <dd className="font-mono text-[12px] text-fg">{shortSha(review.headSha)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <dt className="text-muted">{copy.createdLabel}</dt>
+                <dd className="text-[12px] text-fg">{formatDateTime(review.createdAt)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <dt className="text-muted">{copy.updatedLabel}</dt>
+                <dd className="text-[12px] text-fg">{formatDateTime(review.updatedAt)}</dd>
+              </div>
+              {review.workflowRun ? (
+                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                  <dt className="text-muted">{copy.workflowRun}</dt>
+                  <dd className="font-mono text-[12px] text-fg">
+                    #{review.workflowRun.runId}
+                    {review.workflowRun.attempt > 1 ? ` (${copy.workflowAttempt(review.workflowRun.attempt)})` : ''}
+                    {review.workflowRun.conclusion ? ` · ${review.workflowRun.conclusion}` : ''}
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+            <div className="flex flex-col gap-2">
+              <Button href={review.pullRequest.url} target="_blank" rel="noreferrer" variant="secondary" size="sm">
+                {copy.githubPrCta}
+                <ExternalLink />
+              </Button>
+              {review.workflowRun?.url ? (
+                <Button href={review.workflowRun.url} target="_blank" rel="noreferrer" variant="outline" size="sm">
+                  {copy.githubRunCta}
+                  <ExternalLink />
+                </Button>
+              ) : null}
+            </div>
+          </Panel>
+        </aside>
+      </div>
     </div>
   )
 }

@@ -9,7 +9,43 @@ import type { Env } from './types'
 
 const API = 'https://api.github.com'
 const USER_AGENT = 'DiffGuard'
-const MAX_REPOSITORY_PAGES = 10
+// Safety cap only. Pagination follows GitHub's Link header (or total_count)
+// until no page remains, so repositories are not omitted on large accounts.
+export const MAX_API_PAGES = 100
+const PER_PAGE = 100
+
+export type GithubPaginationPath = '/app/installations' | '/installation/repositories'
+
+// Validate that a GitHub Link pagination target stays strictly on
+// https://api.github.com with the expected API pathname and no credentials.
+export function validateGithubPaginationUrl(rawUrl: string, expectedPath: GithubPaginationPath): string {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    throw new GithubAppError('invalid_response', 502)
+  }
+  if (parsed.protocol !== 'https:') throw new GithubAppError('invalid_response', 502)
+  if (parsed.username !== '' || parsed.password !== '') throw new GithubAppError('invalid_response', 502)
+  if (parsed.port !== '') throw new GithubAppError('invalid_response', 502)
+  if (parsed.origin !== API) throw new GithubAppError('invalid_response', 502)
+  if (parsed.pathname !== expectedPath) throw new GithubAppError('invalid_response', 502)
+  return parsed.toString()
+}
+
+// Parse a GitHub Link header and return the validated rel="next" URL when present.
+export function nextLinkPage(linkHeader: string | null, expectedPath: GithubPaginationPath): string | null {
+  if (!linkHeader) return null
+  for (const part of linkHeader.split(',')) {
+    const match = /<([^>]+)>\s*;\s*[^,]*\brel="([^"]+)"/i.exec(part.trim())
+    if (!match) continue
+    const rels = match[2].toLowerCase().split(/\s+/)
+    if (rels.includes('next')) {
+      return validateGithubPaginationUrl(match[1].trim(), expectedPath)
+    }
+  }
+  return null
+}
 
 export type GithubAppErrorCode =
   | 'not_found'
@@ -17,6 +53,7 @@ export type GithubAppErrorCode =
   | 'invalid_response'
   | 'invalid_private_key'
   | 'missing_config'
+  | 'pagination_limit'
 
 export class GithubAppError extends Error {
   code: GithubAppErrorCode
@@ -170,6 +207,7 @@ async function installationAccessToken(env: Env, installationId: number, forceRe
   const jwt = await createAppJwt(appId, privateKey)
   const response = await fetch(`${API}/app/installations/${installationId}/access_tokens`, {
     method: 'POST',
+    redirect: 'manual',
     headers: {
       Authorization: `Bearer ${jwt}`,
       Accept: 'application/vnd.github+json',
@@ -221,6 +259,7 @@ export async function fetchInstallation(env: Env, installationId: number): Promi
   const { appId, privateKey } = appCredentials(env)
   const jwt = await createAppJwt(appId, privateKey)
   const response = await fetch(`${API}/app/installations/${installationId}`, {
+    redirect: 'manual',
     headers: {
       Authorization: `Bearer ${jwt}`,
       Accept: 'application/vnd.github+json',
@@ -243,8 +282,10 @@ export async function listAppInstallations(env: Env): Promise<GithubInstallation
   const { appId, privateKey } = appCredentials(env)
   const jwt = await createAppJwt(appId, privateKey)
   const installations: GithubInstallation[] = []
-  for (let page = 1; page <= MAX_REPOSITORY_PAGES; page += 1) {
-    const response = await fetch(`${API}/app/installations?per_page=100&page=${page}`, {
+  let url: string | null = `${API}/app/installations?per_page=${PER_PAGE}&page=1`
+  for (let page = 1; page <= MAX_API_PAGES && url; page += 1) {
+    const response = await fetch(url, {
+      redirect: 'manual',
       headers: {
         Authorization: `Bearer ${jwt}`,
         Accept: 'application/vnd.github+json',
@@ -258,7 +299,17 @@ export async function listAppInstallations(env: Env): Promise<GithubInstallation
       const installation = normalizeInstallationRecord(item)
       if (installation) installations.push(installation)
     }
-    if (body.length < 100) break
+    const linked = nextLinkPage(response.headers.get('link'), '/app/installations')
+    if (linked) {
+      url = linked
+    } else if (body.length < PER_PAGE) {
+      url = null
+    } else {
+      url = `${API}/app/installations?per_page=${PER_PAGE}&page=${page + 1}`
+    }
+  }
+  if (url) {
+    throw new GithubAppError('pagination_limit', 502)
   }
   return installations
 }
@@ -293,10 +344,12 @@ function normalizeRepository(raw: unknown): GithubRepository | null {
 export async function listInstallationRepositories(env: Env, installationId: number): Promise<GithubRepository[]> {
   const repositories: GithubRepository[] = []
   let token = await installationAccessToken(env, installationId)
+  let url: string | null = `${API}/installation/repositories?per_page=${PER_PAGE}&page=1`
+  let seenItems = 0
 
-  for (let page = 1; page <= MAX_REPOSITORY_PAGES; page += 1) {
-    const url = `${API}/installation/repositories?per_page=100&page=${page}`
+  for (let page = 1; page <= MAX_API_PAGES && url; page += 1) {
     let response = await fetch(url, {
+      redirect: 'manual',
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/vnd.github+json',
@@ -308,6 +361,7 @@ export async function listInstallationRepositories(env: Env, installationId: num
       installationTokenCache.delete(installationId)
       token = await installationAccessToken(env, installationId, true)
       response = await fetch(url, {
+        redirect: 'manual',
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: 'application/vnd.github+json',
@@ -325,9 +379,21 @@ export async function listInstallationRepositories(env: Env, installationId: num
       const normalized = normalizeRepository(item)
       if (normalized) repositories.push(normalized)
     }
+    seenItems += body.repositories.length
     const total = typeof body.total_count === 'number' ? body.total_count : null
-    if (body.repositories.length < 100) break
-    if (total !== null && repositories.length >= total) break
+    const linked = nextLinkPage(response.headers.get('link'), '/installation/repositories')
+    if (linked) {
+      url = linked
+    } else if (body.repositories.length < PER_PAGE) {
+      url = null
+    } else if (total !== null && seenItems >= total) {
+      url = null
+    } else {
+      url = `${API}/installation/repositories?per_page=${PER_PAGE}&page=${page + 1}`
+    }
+  }
+  if (url) {
+    throw new GithubAppError('pagination_limit', 502)
   }
   return repositories
 }

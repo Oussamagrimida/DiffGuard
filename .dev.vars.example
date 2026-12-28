@@ -16,7 +16,8 @@ GITHUB_OAUTH_REDIRECT_URI=
 #              Local: http://127.0.0.1:5173/api/v1/github/setup
 # Webhook URL: https://<your-domain>/api/v1/webhooks/github
 #              Local webhooks need a public tunnel to the local server.
-# Permissions: Metadata read-only. Events: Installation, Installation repositories.
+# Permissions: Metadata read-only, Actions read-only.
+# Events: Installation, Installation repositories, Workflow run.
 GITHUB_APP_ID=
 # Paste the private key as ONE quoted line with \n between lines. Example:
 #   GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----"

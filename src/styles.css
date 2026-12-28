@@ -16,10 +16,34 @@
   --color-line-strong: rgb(255 236 224 / 0.14);
   --color-fg: #f3ede8;
   --color-muted: #a89e97;
-  --color-faint: #746a64;
+  --color-faint: #8c827b;
   --color-accent: #ff7a45;
+  --color-accent-hover: #ff8f63;
+  --color-accent-pressed: #e86530;
   --color-accent-2: #ffb547;
   --color-accent-3: #ff4d6d;
+
+  /* Semantic product surface & border tokens. */
+  --color-canvas: #0b0908;
+  --color-panel: #121010;
+  --color-panel-subtle: #191514;
+  --color-inset: #0f0d0c;
+  --color-border-subtle: rgb(255 236 224 / 0.06);
+  --color-border-strong: rgb(255 236 224 / 0.14);
+  --color-text-primary: #f3ede8;
+  --color-text-secondary: #a89e97;
+  --color-text-tertiary: #8c827b;
+
+  /* Semantic aliases. Components can use either name. */
+  --color-background: #0b0908;
+  --color-surface-raised: #211b19;
+  --color-foreground: #f3ede8;
+  --color-border: rgb(255 236 224 / 0.08);
+  --color-accent-foreground: #160c07;
+  --color-success: #63d68f;
+  --color-warning: #ffb547;
+  --color-danger: #ff4d6d;
+  --color-info: #8ab4f8;
 
   /* Status colours: severity and verification always show a text label too. */
   --color-ok: #63d68f;
@@ -27,14 +51,34 @@
   --color-sev-high: #ff7a45;
   --color-sev-medium: #ffb547;
   --color-sev-low: #a89e97;
+  --color-severity-critical: #ff4d6d;
+  --color-severity-high: #ff7a45;
+  --color-severity-medium: #ffb547;
+  --color-severity-low: #a89e97;
 
-  --radius-control: 14px;
-  --radius-control-lg: 16px;
-  --radius-card: 24px;
-  --radius-card-sm: 18px;
+  /* Radii: dense workspace controls use xs–xl, marketing uses card/window. */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  --radius-control: 12px;
+  --radius-control-lg: 14px;
+  --radius-card: 22px;
+  --radius-card-sm: 16px;
   --radius-window: 20px;
 
+  /* Motion tokens */
+  --duration-micro: 120ms;
+  --duration-control: 180ms;
+  --duration-popover: 240ms;
+  --duration-dialog: 320ms;
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+
   --shadow-glow: 0 30px 80px -20px rgb(0 0 0 / 0.7);
+  --shadow-popover: 0 16px 40px -12px rgb(0 0 0 / 0.65);
+  --shadow-dialog: 0 24px 64px -16px rgb(0 0 0 / 0.75);
 
   --animate-aurora-a: aurora-a 18s ease-in-out infinite alternate;
   --animate-aurora-b: aurora-b 22s ease-in-out infinite alternate;
@@ -44,6 +88,12 @@
   --animate-dash: dash 2.4s linear infinite;
   --animate-cursor-a: cursor-a 9s ease-in-out infinite;
   --animate-cursor-b: cursor-b 11s ease-in-out infinite;
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+
+  @keyframes shimmer {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
+  }
 
   @keyframes aurora-a {
     from { transform: translate3d(-10%, -6%, 0) scale(1); }

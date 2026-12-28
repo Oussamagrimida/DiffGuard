@@ -19,6 +19,7 @@ import {
 } from './autofixResults'
 import { ActionIngestError } from './ingestError'
 import type { InstallationStatus } from './installations'
+import { checkRateLimit, hashedIpKey } from './rateLimit'
 import type { Env } from './types'
 
 export { ACTION_TIMESTAMP_WINDOW_SECONDS, verifyActionSignature } from './actionAuth'
@@ -337,6 +338,7 @@ type RepositoryLookup = {
   status: string
   installation_status: InstallationStatus
   installation_workspace_id: string
+  installation_workspace_linked: number
 }
 
 type PullRequestRow = {
@@ -379,7 +381,8 @@ async function resolveRepository(
   const row = await db
     .prepare(
       `SELECT r.id, r.workspace_id, r.installation_id, r.github_id, r.owner, r.name, r.status,
-              i.status AS installation_status, i.workspace_id AS installation_workspace_id
+              i.status AS installation_status, i.workspace_id AS installation_workspace_id,
+              i.workspace_linked AS installation_workspace_linked
        FROM repositories r
        JOIN github_installations i ON i.id = r.installation_id
        WHERE r.id = ? AND r.workspace_id = ?`,
@@ -399,7 +402,7 @@ async function resolveRepository(
   if (row.status !== 'active') {
     throw new ActionIngestError(409, 'repository_inactive', 'Repository is not connected.')
   }
-  if (row.installation_status !== 'active') {
+  if (row.installation_status !== 'active' || row.installation_workspace_linked !== 1) {
     throw new ActionIngestError(409, 'installation_inactive', 'GitHub App installation is not active.')
   }
   return row
@@ -648,12 +651,44 @@ export async function ingestActionPayload(
   return { reviewId, state: effectiveState, ignored: false }
 }
 
+async function authenticateAndRateLimitAction(env: Env, rawBody: string, headers: Headers) {
+  const auth = await authenticateActionRequest(env, rawBody, headers)
+  if (!auth.ok) {
+    if (auth.failure.status !== 503) {
+      const abuse = await checkRateLimit(
+        env.RL_ACTION_ABUSE,
+        await hashedIpKey('act-bad', headers),
+        'RL_ACTION_ABUSE',
+      )
+      if (!abuse.allowed) {
+        return {
+          ok: false as const,
+          failure: { status: 429, body: { error: 'Too many authentication failures.' } },
+        }
+      }
+    }
+    return auth
+  }
+  const verified = await checkRateLimit(
+    env.RL_ACTION_VERIFIED,
+    `act-ok:${auth.value.credential.repository_id}`,
+    'RL_ACTION_VERIFIED',
+  )
+  if (!verified.allowed) {
+    return {
+      ok: false as const,
+      failure: { status: 429, body: { error: 'Rate limit exceeded.' } },
+    }
+  }
+  return auth
+}
+
 export async function handleActionIngest(
   env: Env,
   rawBody: string,
   headers: Headers,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const auth = await authenticateActionRequest(env, rawBody, headers)
+  const auth = await authenticateAndRateLimitAction(env, rawBody, headers)
   if (!auth.ok) return auth.failure
   const credential = auth.value.credential
 
@@ -751,7 +786,7 @@ export async function handleAutofixIngest(
   rawBody: string,
   headers: Headers,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const auth = await authenticateActionRequest(env, rawBody, headers)
+  const auth = await authenticateAndRateLimitAction(env, rawBody, headers)
   if (!auth.ok) return auth.failure
   const credential = auth.value.credential
 

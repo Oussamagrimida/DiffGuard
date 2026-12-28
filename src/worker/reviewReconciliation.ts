@@ -59,8 +59,8 @@ export async function reconcileStaleReviews(db: D1Database, workspaceId: string,
          WHERE workspace_id = ? AND state = 'running' AND created_at <= ?`,
       )
       .bind(
-        `${STALE_REVIEW_CODE}: Auto-Fix attempt did not report a result within 24 hours.`,
         nowIso,
+        `${STALE_REVIEW_CODE}: Auto-Fix attempt did not report a result within 24 hours.`,
         workspaceId,
         cutoff,
       ),

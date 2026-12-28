@@ -1,87 +1,158 @@
 // All copy lives here so the product can be edited without touching layout.
 // Sections read from this file; remove a section by deleting it from App.tsx.
 
+import {
+  ACTION_REF,
+  ACTION_REPOSITORY,
+  buildWorkflowYaml,
+  DIFFGUARD_URL,
+  REQUIRED_SECRETS,
+  WORKFLOW_PATH,
+} from './lib/workflowTemplate'
+
 export const brand = {
   name: 'DiffGuard',
   tagline: 'Review the change. Verify the fix.',
 }
 
+export const githubRepositoryUrl = 'https://github.com/Oussamagrimida/AI-Code-reviewer-Github-Action'
+
 export const nav = {
   links: [
-    { label: 'Features', href: '/features' },
+    { label: 'Product', href: '/features' },
     { label: 'How it works', href: '/how-it-works' },
-    { label: 'Pricing', href: '/pricing' },
-    { label: 'Docs', href: '/docs' },
+    { label: 'Documentation', href: '/docs' },
   ],
   signIn: { label: 'Sign in', href: '/login' },
-  cta: { label: 'Start for free', href: '/signup' },
+  cta: { label: 'Get started', href: '/signup' },
+  signedInCta: { label: 'Open workspace', href: '/dashboard' },
+  github: { label: 'GitHub', href: githubRepositoryUrl },
 }
 
 export const hero = {
-  badge: 'GitHub App + GitHub Actions',
+  eyebrow: 'AI code review, with evidence.',
   badgeHref: '/how-it-works',
   title: ['Review the change.', 'Verify the fix.'],
   highlight: 'Verify',
   description:
-    'DiffGuard reviews your pull requests with AI, proposes controlled fixes, runs your tests and checks the result independently. Every finding keeps its evidence.',
-  primary: { label: 'Start for free', href: '/signup' },
-  signedInPrimary: { label: 'Open dashboard', href: '/dashboard' },
+    'DiffGuard turns GitHub Actions code reviews into a clear workflow for understanding findings, tracking automated fixes, and checking what was actually verified.',
+  primary: { label: 'Get started', href: '/signup' },
+  signedInPrimary: { label: 'Open workspace', href: '/dashboard' },
   secondary: { label: 'See how it works', href: '/how-it-works' },
-  footnote: 'Bring your own AI provider key. Code runs in your GitHub Actions.',
+  footnote: 'Free for now. Works with your existing GitHub Actions workflow.',
+  demoLabel: 'Illustrative example — not live data',
 }
 
 export const logos = {
-  caption: 'Built on tools you already use',
-  items: ['GitHub', 'GitHub Actions', 'NVIDIA', 'Your own AI provider key'],
+  eyebrow: 'How the pieces fit',
+  caption: 'Works with your GitHub workflow. Your pull requests stay on GitHub.',
+  steps: [
+    {
+      title: 'Open a pull request on GitHub',
+      description: 'You create and update pull requests on GitHub as usual. DiffGuard does not create pull requests.',
+    },
+    {
+      title: 'GitHub Actions runs the configured reviewer',
+      description: 'Your workflow runs the AI reviewer, and Auto-Fix when you enable it, on your own runners.',
+    },
+    {
+      title: 'DiffGuard organizes the evidence',
+      description: 'Findings, fix attempts, test results and independent verification appear as separate records.',
+    },
+  ],
+}
+
+export const problemValue = {
+  eyebrow: 'From comment to confidence',
+  title: 'A review comment is not the same as a trustworthy fix.',
+  description:
+    'AI review finds issues. DiffGuard keeps each step separate, so you can see what is known, what changed and what was actually verified.',
+  items: [
+    {
+      key: 'finding',
+      problemLabel: 'AI review comment',
+      problem: 'A long list of comments is hard to prioritize.',
+      solvedLabel: 'Prioritized finding',
+      solved: 'Severity, confidence, file and line, explanation, impact and remediation.',
+    },
+    {
+      key: 'patch',
+      problemLabel: 'Generated patch',
+      problem: 'A generated patch is not proof that the problem is solved.',
+      solvedLabel: 'Tracked fix attempt',
+      solved: 'Eligibility, changed files, commit and outcome recorded separately.',
+    },
+    {
+      key: 'commit',
+      problemLabel: 'Commit pushed',
+      problem: 'A commit is not the same as passing tests.',
+      solvedLabel: 'Test result',
+      solved: 'Command, exit code, output and failure reason sit beside the attempt.',
+    },
+    {
+      key: 'tests',
+      problemLabel: 'Tests passed',
+      problem: 'Passing tests is not automatically the same as independent verification.',
+      solvedLabel: 'Independent verification',
+      solved: 'A separate verification run with its own state, evidence and timestamp.',
+    },
+  ],
 }
 
 export const features = {
-  eyebrow: 'Why DiffGuard',
+  eyebrow: 'Product',
   title: 'Evidence for every change',
-  description: 'Review, fixes and verification are separate, visible states. Nothing is marked fixed because a patch was generated.',
+  description:
+    'Review, fixes and verification are separate, visible states. Nothing is marked fixed because a patch was generated.',
   items: [
     {
-      key: 'review',
-      title: 'AI review on every pull request',
-      description: 'Your existing reviewer analyses the diff and reports findings with severity, confidence and a clear reason.',
-      span: 2,
+      key: 'findings',
+      title: 'Understand every finding',
+      description: 'Severity, confidence, file and line, explanation, impact and remediation for each finding.',
     },
     {
-      key: 'autofix',
-      title: 'Auto-Fix you control',
-      description: 'Fixes run only when you enable them. Each attempt is a separate record with its commit and outcome.',
-      span: 1,
+      key: 'fixes',
+      title: 'Track every fix',
+      description: 'Eligibility, attempts, changed files, commit, test execution, rollback and failure.',
     },
     {
       key: 'verify',
-      title: 'Independent verification',
-      description: 'Test commands, exit codes and evidence sit beside each attempt. A patch is not a fix until it is verified.',
-      span: 1,
+      title: 'Know what was verified',
+      description: 'Patch created, commit pushed, tests passed and independently verified are separate states.',
     },
     {
-      key: 'byok',
-      title: 'Bring your own AI provider',
-      description: 'Use NVIDIA or another compatible provider with your own key. Your key stays in your repository secrets.',
-      span: 2,
+      key: 'workflow',
+      title: 'Keep the workflow connected',
+      description: 'Repository, pull request, workflow run and commit links go back to GitHub.',
     },
   ],
 }
 
 export const steps = {
   eyebrow: 'How it works',
-  title: 'From pull request to verified fix',
+  title: 'From pull request to verified evidence',
+  description:
+    'DiffGuard sits beside your GitHub workflow. You create and manage pull requests on GitHub; DiffGuard does not create pull requests.',
   items: [
     {
-      title: 'Connect GitHub',
-      description: 'Sign in with GitHub, install the DiffGuard GitHub App and select the repositories to watch.',
+      title: 'Connect repository',
+      description: 'Sign in with GitHub, install the DiffGuard GitHub App and select a repository.',
     },
     {
-      title: 'Add your AI provider key',
-      description: 'Store your own provider key as a repository secret. DiffGuard never shows the key again.',
+      title: 'Configure Action secrets',
+      description: 'Add NVIDIA_API_KEY and the one-time DIFFGUARD_ACTION_TOKEN as repository secrets, then add the workflow.',
     },
     {
-      title: 'Open a pull request',
-      description: 'The workflow runs the existing reviewer and Auto-Fixer in GitHub Actions. Results appear in your dashboard.',
+      title: 'Open or update a pull request',
+      description: 'Create or update a pull request on GitHub as usual. Pull requests stay on GitHub.',
+    },
+    {
+      title: 'Review runs',
+      description: 'GitHub Actions runs the configured reviewer, and Auto-Fix when enabled, then reports results to DiffGuard.',
+    },
+    {
+      title: 'Inspect evidence',
+      description: 'Read findings, fix attempts, test results and independent verification in one workspace.',
     },
   ],
 }
@@ -89,7 +160,7 @@ export const steps = {
 export const showcase = {
   eyebrow: 'One workspace, separate evidence',
   title: 'See what was found, changed and proven',
-  exampleLabel: 'Example data',
+  exampleLabel: 'Illustrative example — not live data',
   tabs: [
     {
       key: 'findings',
@@ -117,7 +188,7 @@ export const pricing = {
   badge: 'Free',
   price: 'Free',
   priceNote: 'for now, for everyone',
-  cta: { label: 'Start for free', href: '/signup' },
+  cta: { label: 'Get started', href: '/signup' },
   features: [
     'Personal and shared workspaces with roles',
     'GitHub App repository connection',
@@ -153,6 +224,10 @@ export const faq = {
       a: 'No. Auto-Fix runs only when you enable it for the repository and the workflow allows it.',
     },
     {
+      q: 'Does DiffGuard create pull requests?',
+      a: 'No. In this version you create and manage pull requests on GitHub. DiffGuard reviews the change, tracks automated fixes and shows verification evidence.',
+    },
+    {
       q: 'How do I sign in?',
       a: 'Use Continue with GitHub on the sign-in or sign-up page. DiffGuard reads your GitHub profile and email to create your account. Repository access is a separate GitHub App step, installed later.',
     },
@@ -160,13 +235,14 @@ export const faq = {
 }
 
 export const cta = {
-  title: 'Review the change. Verify the fix.',
-  description: 'Sign in with GitHub, install the DiffGuard GitHub App and connect your first repository. DiffGuard is free for now.',
-  button: 'Start for free',
+  title: 'Make every code review easier to trust.',
+  description: 'Open DiffGuard to organize findings, track automated fixes and see what was actually verified.',
+  button: 'Open DiffGuard',
   primaryHref: '/signup',
+  signedInHref: '/dashboard',
   secondaryLabel: 'Sign in',
   secondaryHref: '/login',
-  note: 'Free for now. No plans, no card and no paid tiers.',
+  note: 'Free to use. Works with your existing GitHub workflow.',
 }
 
 export const auth = {
@@ -200,7 +276,7 @@ export const auth = {
   } as Record<string, string>,
   permissionsNote:
     'DiffGuard reads your GitHub profile and email to create your account. Repository access is a separate GitHub App step. Install the App from your dashboard after you sign in.',
-  terms: 'By continuing you agree to our Terms and Privacy Policy.',
+  terms: 'DiffGuard uses your GitHub profile and email to create your account. Repository access is a separate GitHub App step.',
 }
 
 export const docsPage = {
@@ -246,14 +322,24 @@ export const dashboard = {
   },
   nav: [
     { key: 'overview', label: 'Overview', href: '/dashboard' },
-    { key: 'onboarding', label: 'Onboarding', href: '/dashboard/onboarding' },
     { key: 'repositories', label: 'Repositories', href: '/dashboard/repositories' },
     { key: 'reviews', label: 'Reviews', href: '/dashboard/reviews' },
-    { key: 'findings', label: 'Findings', href: '/dashboard/findings' },
     { key: 'autofix', label: 'Auto-Fix', href: '/dashboard/autofix' },
     { key: 'verification', label: 'Verification', href: '/dashboard/verification' },
+    { key: 'activity', label: 'Activity', href: '/dashboard/activity' },
+    { key: 'settings', label: 'Settings', href: '/dashboard/settings' },
+  ] as Array<{ key: string; label: string; href: string }>,
+  moreNav: [
+    { key: 'onboarding', label: 'Get started', href: '/dashboard/onboarding' },
+    { key: 'first-review', label: 'First review', href: '/dashboard/first-review' },
+    { key: 'findings', label: 'Findings', href: '/dashboard/findings' },
     { key: 'ai-providers', label: 'AI providers', href: '/dashboard/ai-providers' },
     { key: 'team', label: 'Team', href: '/dashboard/team' },
+  ] as Array<{ key: string; label: string; href: string }>,
+  journeyNav: [
+    { key: 'onboarding', label: 'Get started', href: '/dashboard/onboarding' },
+    { key: 'repositories', label: 'Repositories', href: '/dashboard/repositories' },
+    { key: 'first-review', label: 'First review', href: '/dashboard/first-review' },
     { key: 'settings', label: 'Settings', href: '/dashboard/settings' },
   ] as Array<{ key: string; label: string; href: string }>,
   setup: {
@@ -271,7 +357,7 @@ export const dashboard = {
   },
   overview: {
     loadingLabel: 'Loading workspace overview',
-    loadError: 'Could not load workspace overview. Check your connection and try again.',
+    loadError: 'Could not load workspace overview.',
     retry: 'Try again',
     healthTitle: 'Repository health',
     healthText: 'Counts come from connected repositories and review records in this workspace.',
@@ -307,6 +393,38 @@ export const dashboard = {
     githubNotInstalled: 'GitHub App is not installed for this workspace.',
     githubConnectCta: 'Connect GitHub',
     githubManageCta: 'Manage integration',
+    findingsTitle: 'Findings by severity',
+    findingsText: 'Counts come from recorded findings in this workspace.',
+    findingsOpenNote: (open: number, total: number) => `${open} open of ${total} recorded`,
+    autofixTitle: 'Auto-Fix outcomes',
+    autofixText: 'Counts come from recorded Auto-Fix attempts in this workspace.',
+    autofixTotal: 'Attempts',
+    autofixSucceeded: 'Succeeded',
+    autofixUnverified: 'Unverified',
+    autofixFailed: 'Failed',
+    autofixRolledBack: 'Rolled back',
+    autofixRunning: 'Running',
+    autofixEmpty: 'No Auto-Fix attempts recorded yet.',
+    pullRequestsTitle: 'Pull request status',
+    pullRequestsOpen: 'Open',
+    pullRequestsClosed: 'Closed',
+    pullRequestsMerged: 'Merged',
+    attentionTitle: 'Items requiring attention',
+    attentionEmpty: 'No failed reviews, fix attempts or verification runs need attention.',
+    attentionView: 'Open review',
+    attentionKindReview: 'Review',
+    attentionKindAutofix: 'Auto-Fix',
+    attentionKindVerification: 'Verification',
+    waitingTitle: 'Setup is ready. Waiting for the first review.',
+    waitingText:
+      'Open a pull request on GitHub for a connected repository. The DiffGuard workflow reviews it and reports the result here.',
+    waitingCta: 'Open a pull request on GitHub',
+    waitingOnboarding: 'Review setup steps',
+    repositoryActivityTitle: 'Repository activity',
+    repositoryActivityText: 'review counts come from Action reports for each connected repository.',
+    repositoryReviews: (count: number) => `${count} ${count === 1 ? 'review' : 'reviews'}`,
+    repositoryRuns: (count: number) => `${count} workflow ${count === 1 ? 'run' : 'runs'}`,
+    firstReviewLink: 'View first review progress',
   },
   reviews: {
     loadingLabel: 'Loading reviews',
@@ -462,9 +580,25 @@ export const dashboard = {
     loadError: 'Could not load GitHub App status. Check your connection and try again.',
     retry: 'Try again',
     actionFailed: 'The change failed. Try again.',
-    disconnected: 'GitHub App disconnected from this workspace. Review history is kept.',
-    disconnectedRepo: 'Repository disconnected from this workspace.',
+    disconnected: 'GitHub App disconnected from this workspace. It stays installed in GitHub. Review history is kept.',
+    disconnectedRepo: 'Repository disconnected from DiffGuard. GitHub App access is not changed.',
+    reconnectedRepo: 'Repository connected to DiffGuard.',
     synced: 'Repository list synchronized from GitHub.',
+    connectCta: 'Connect to DiffGuard',
+    connecting: 'Connecting...',
+    removedBadge: 'Removed from GitHub App access',
+    disconnectedBadge: 'Disconnected from DiffGuard',
+    inactiveTitle: 'Disconnected and unavailable repositories',
+    inactiveText:
+      'These repositories stay in the workspace history. Disconnecting in DiffGuard does not change GitHub App access.',
+    disconnectedRepoHint:
+      'Available in GitHub but disconnected from DiffGuard. Reconnect it explicitly to use it again.',
+    removedRepoHint:
+      'This repository is no longer selected in the GitHub App installation. Manage GitHub App access in GitHub, then synchronize.',
+    syncStateSynced: 'Last synchronization completed.',
+    syncStateFailed: 'The last synchronization failed.',
+    syncStateIdle: 'No synchronization yet.',
+    syncErrorSafety: 'GitHub did not answer or returned an error. Try again.',
     installTitle: 'GitHub App not installed',
     installText:
       'Connect GitHub to grant DiffGuard access to the repositories you choose. You can install on a personal account or an organization.',
@@ -500,10 +634,11 @@ export const dashboard = {
     syncing: 'Syncing...',
     zeroRepositories:
       'No repositories are selected for this installation. In GitHub, choose repositories for DiffGuard, then select Sync repositories.',
-    manageAccessCta: 'Manage repository access',
-    disconnectCta: 'Disconnect',
+    manageAccessCta: 'Manage GitHub App access',
+    disconnectCta: 'Disconnect from DiffGuard',
     disconnecting: 'Disconnecting...',
-    disconnectHint: 'Disconnect removes this installation from this workspace. It does not uninstall the App in GitHub. Review history is kept.',
+    disconnectHint:
+      'Disconnect from DiffGuard removes this installation from this workspace. It does not uninstall the App or revoke GitHub App permissions. Use Manage GitHub App access for permissions.',
     uninstallTitle: 'Uninstall GitHub App',
     uninstallText:
       'Uninstalling happens in GitHub. Open the installation settings, then remove the App. DiffGuard updates when GitHub sends the uninstall event.',
@@ -516,19 +651,57 @@ export const dashboard = {
     repositoryListText: 'Repositories currently connected to this workspace.',
     credentialActive: 'Action credential active',
     credentialNone: 'No Action credential',
-    credentialCreateCta: 'Create Action credential',
+    credentialCreateCta: 'Create credential',
     credentialRotateCta: 'Rotate credential',
     credentialRevokeCta: 'Revoke credential',
-    credentialWorking: 'Working...',
-    credentialCreated: 'Action credential created. Copy it now; it is shown only once.',
+    credentialWorking: 'Creating credential...',
+    credentialRotatingWorking: 'Rotating credential...',
+    credentialCreated: 'Credential created. Copy it now; it is shown only once.',
     credentialRevoked: 'Action credential revoked.',
-    credentialIssuedTitle: 'Copy your repository credential',
+    credentialIssuedTitle: 'Your new repository credential',
     credentialIssuedText: (repository: string) =>
-      `Paste this value into the DIFFGUARD_ACTION_TOKEN GitHub secret for ${repository}.`,
+      `Copy this credential for ${repository}. The secret is shown once and cannot be viewed again.`,
+    credentialStoreTitle: 'Where to store it in GitHub',
+    credentialStoreText:
+      'Repository → Settings → Secrets and variables → Actions. Create a repository secret named DIFFGUARD_ACTION_TOKEN and paste this value.',
     credentialOnceNotice:
-      'DiffGuard does not store or show the plaintext credential again. Store it in GitHub Secrets now. If you lose it, rotate the credential.',
+      'DiffGuard does not store or show the plaintext credential again. If you lose it, rotate the credential.',
+    credentialFailed: 'Could not create credential. Try again.',
+    credentialRevokeConfirmTitle: 'Revoke this credential?',
+    credentialRevokeConfirmText:
+      'The Action will stop authenticating with this credential immediately. You can create a new credential later.',
+    credentialRevokeConfirmCta: 'Revoke credential',
+    confirmTitle: 'Disconnect repository from DiffGuard',
+    confirmText:
+      'Disconnect removes this repository from the connected list in DiffGuard. It does not change GitHub App access or permissions in GitHub. Review and verification history is kept, and you can reconnect it later.',
+    confirmCta: 'Disconnect from DiffGuard',
+    confirmCancelCta: 'Cancel',
+    confirmInstallationTitle: 'Disconnect GitHub installation from DiffGuard',
+    confirmInstallationText:
+      'Disconnect removes this installation and its repositories from this workspace in DiffGuard. It does not uninstall the App or revoke GitHub App permissions in GitHub. Review history is kept.',
+    confirmInstallationCta: 'Disconnect from DiffGuard',
+    confirmWorking: 'Working...',
+    credentialDisabledHint: 'Credential changes are disabled while this GitHub App installation is not active.',
+    credentialIdLabel: 'Credential ID',
+    credentialCreatedLabel: 'Created',
+    credentialLastUsedLabel: 'Last used',
+    credentialNeverUsed: 'Never used',
+    openOnGithub: 'Open on GitHub',
+    viewPullRequests: 'View pull requests',
+    configureAction: 'Configure Action',
+    repositoryHeaderStatus: 'Connection status',
+    credentialStatusTitle: 'Action credential',
+    setupChecklistTitle: 'Setup checklist',
+    recentReviewsTitle: 'Recent pull requests and reviews',
+    recentReviewsEmpty: 'No reviews recorded for this repository yet. Open a pull request on GitHub to start.',
+    recentReviewsLoadError: 'Could not load recent reviews for repositories.',
+    recentWorkflowRun: 'Workflow run',
+    recentReviewsViewAll: 'Open reviews',
     credentialCopyCta: 'Copy credential',
     credentialCopied: 'Copied',
+    credentialFieldLabel: 'Repository credential value',
+    credentialCopyFailed: 'Copy failed. Select the value in the field and copy it manually.',
+    credentialCloseCta: 'Close',
   },
   pages: {
     overview: {
@@ -567,9 +740,20 @@ export const dashboard = {
       empty: 'No verification runs yet. Test results and verification evidence appear here.',
     },
     onboarding: {
-      title: 'Onboarding',
-      description: 'Set up DiffGuard step by step. Each step is based on real workspace records.',
+      title: "Let's get your first pull request reviewed.",
+      description:
+        'Follow these steps to connect a repository, configure the workflow, and receive your first review.',
       empty: 'Onboarding steps appear here.',
+    },
+    'first-review': {
+      title: 'First review',
+      description: 'Follow the first pull request review from detection to independent verification.',
+      empty: 'Open a pull request on GitHub to start the first review.',
+    },
+    activity: {
+      title: 'Activity',
+      description: 'Chronological review, Auto-Fix and verification events from real workspace records.',
+      empty: 'No activity yet. Events appear here after a pull request review runs and reports to DiffGuard.',
     },
     'ai-providers': {
       title: 'AI providers',
@@ -660,81 +844,178 @@ export const workspaceUi = {
 
 export const onboardingUi = {
   loadingLabel: 'Loading onboarding steps',
-  loadError: 'Could not load onboarding steps. Check your connection and try again.',
+  loadError: 'Could not load onboarding steps.',
   retry: 'Try again',
+  refresh: 'Refresh',
+  refreshing: 'Refreshing...',
   progressTitle: 'Setup progress',
-  progressText: (done: number, total: number) => `${done} of ${total} steps complete`,
+  progressText: (done: number, total: number) => `${done} of ${total} complete`,
   allCompleteTitle: 'Setup is complete',
-  allCompleteText: 'Every tracked step has real evidence in this workspace.',
+  allCompleteText: 'Every step has real evidence in this workspace.',
   resumeTitle: 'Continue setup',
-  resumeText: 'Steps are based on real workspace records. Completed steps are detected automatically.',
-  stepDone: 'Complete',
-  stepPending: 'Not complete',
-  stepUserConfirmed: 'User confirmed',
+  resumeText: 'Steps come from real workspace data. Your progress is saved for this workspace.',
+  stepStatus: {
+    not_started: 'Not started',
+    in_progress: 'In progress',
+    user_confirmed: 'User confirmed',
+    completed: 'Completed',
+    blocked: 'Blocked',
+  } as Record<string, string>,
   evidenceLabel: 'Evidence',
+  nextActionLabel: 'Next action',
   actionCta: 'Open',
-  guidanceTitle: 'After the first review',
-  guidanceText: 'What to open and how to read the results.',
-  workflowTitle: 'Workflow example',
-  workflowText:
-    'Add this file as .github/workflows/ai-review.yml in your repository. It uses placeholders for the DiffGuard URL and secrets. Replace the URL with this DiffGuard instance.',
-  workflowFilePath: '.github/workflows/ai-review.yml',
-  workflowYaml: `name: AI Code Review
-
-on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-
-permissions:
-  contents: write
-  pull-requests: write
-
-jobs:
-  review:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Run AI Code Reviewer
-        uses: Oussamagrimida/AI-Code-reviewer-Github-Action@main
-        with:
-          nvidia-api-key: \${{ secrets.NVIDIA_API_KEY }}
-          diffguard-url: https://your-diffguard-domain.example
-          diffguard-token: \${{ secrets.DIFFGUARD_ACTION_TOKEN }}
-          enable-autofix: 'true'
-          max-fix-attempts: '2'`,
-  copyCta: 'Copy workflow',
   copied: 'Copied',
-  secretsTitle: 'Required GitHub repository secrets',
-  secretsText: 'Add these under Settings > Secrets and variables > Actions in each repository. DiffGuard never shows secret values.',
-  secrets: [
-    { name: 'NVIDIA_API_KEY', description: 'Your NVIDIA API key from build.nvidia.com.' },
-    { name: 'DIFFGUARD_ACTION_TOKEN', description: 'The one-time repository credential created on the Repositories page.' },
-  ],
-  troubleshootingTitle: 'Troubleshooting',
-  troubleshootingText: 'Common reasons a step stays incomplete.',
-  troubleshooting: [
-    {
-      q: 'The GitHub App step is not complete',
-      a: 'Install the App on a personal account or organization. If an organization owner must approve the request, wait for approval, then select Sync repositories.',
-    },
-    {
-      q: 'The Action credential step is not complete',
-      a: 'Open Repositories and select Create Action credential for a connected repository. Copy dgac_<id>.<secret> into the DIFFGUARD_ACTION_TOKEN GitHub secret. The value is shown once.',
-    },
-    {
-      q: 'No workflow run has been reported',
-      a: 'Check that the workflow exists on the pull request branch, that the diffguard-url and diffguard-token inputs are set and that the secrets are named exactly NVIDIA_API_KEY and DIFFGUARD_ACTION_TOKEN.',
-    },
-    {
-      q: 'A review failed',
-      a: 'Open the review to see the error. Common causes are a missing or invalid NVIDIA_API_KEY, a revoked Action credential, or a repository that is disconnected.',
-    },
-  ],
-  revisitTitle: 'Setup instructions',
-  revisitText: 'Return to this page at any time to revisit the steps, copy the workflow or troubleshoot.',
-  repositorySecretsLabel: 'GitHub secret settings',
+  helpLinkLabel: 'Need help? Read the setup guide',
+  helpHref: '/docs',
+  ownerRequired: 'Ask a workspace owner or admin to make setup changes.',
+  actionFailed: 'The change failed. Try again.',
+  actionWorking: 'Working...',
+  githubTitle: 'Connect your GitHub account',
+  githubIdentityLabel: 'GitHub identity',
+  githubSignedInAs: (login: string | null) => (login ? `Signed in as @${login}.` : 'Signed in with GitHub.'),
+  githubInstallationLabel: 'GitHub App installation',
+  githubInstallationActive: 'Active',
+  githubInstallationSuspended: 'Suspended in GitHub',
+  githubInstallationRemoved: 'Removed in GitHub',
+  githubInstallationNone: 'Not installed',
+  githubAccessNote:
+    'DiffGuard requests read access to metadata and Actions runs for the repositories you choose. It does not read or store your source code.',
+  githubInstallCta: 'Install GitHub App',
+  githubReconnectCta: 'Reconnect GitHub App',
+  githubManageCta: 'Manage GitHub App access',
+  githubSyncCta: 'Sync repositories',
+  githubSyncing: 'Syncing...',
+  githubSyncSynced: 'Last synchronization completed.',
+  githubSyncFailed: 'The last synchronization failed.',
+  githubSyncIdle: 'No synchronization yet.',
+  repositorySearchLabel: 'Search repositories',
+  repositorySearchPlaceholder: 'Search by owner or name',
+  repositoryPrivate: 'Private',
+  repositoryPublic: 'Public',
+  repositoryAccessGranted: 'GitHub App access: granted',
+  repositoryAccessRemoved: 'GitHub App access: removed',
+  repositoryConnected: 'Connected to DiffGuard',
+  repositoryDisconnected: 'Disconnected from DiffGuard',
+  repositorySelected: 'Selected for setup',
+  repositoryConnectCta: 'Connect repository',
+  repositoryConnecting: 'Connecting...',
+  repositoryUseCta: 'Use this repository',
+  repositoryReconnectCta: 'Reconnect repository',
+  repositoryEmptyNoInstallation: 'The GitHub App is not installed yet. Install the GitHub App first.',
+  repositoryEmptySyncFailed: 'Repository synchronization failed. Sync repositories to try again.',
+  repositoryEmptyNone: 'No repositories are selected for the GitHub App. Choose repositories in GitHub App settings, then synchronize.',
+  repositoryEmptyNoMatch: 'No repositories match this search.',
+  repositoryEmptyManage: 'Manage GitHub App access',
+  repositorySelectedLabel: 'First repository',
+  repositorySelectedHint: 'Configure one repository first. You can connect more repositories after the first review.',
+  credentialTitle: 'Create your repository credential',
+  credentialWhy:
+    'The Action signs its review and Auto-Fix reports with this repository credential. The value is shown once and never returned again.',
+  credentialCreateCta: 'Create credential',
+  credentialRotateCta: 'Rotate credential',
+  credentialWorking: 'Creating credential...',
+  credentialIssuedTitle: 'Your new repository credential',
+  credentialIssuedText: (repository: string) =>
+    `Copy this credential for ${repository}. The secret is shown once and cannot be viewed again.`,
+  credentialStoreTitle: 'Add it to GitHub as DIFFGUARD_ACTION_TOKEN',
+  credentialStoreText:
+    'Repository Settings > Secrets and variables > Actions. Create a repository secret named DIFFGUARD_ACTION_TOKEN and paste this value.',
+  credentialOnceNotice:
+    'DiffGuard does not store or show the plaintext credential again. If you lose it, rotate the credential.',
+  credentialCopyCta: 'Copy credential',
+  credentialCopied: 'Copied',
+  credentialCopyFailed: 'Copy failed. Select the value in the field and copy it manually.',
+  credentialCloseCta: 'Close',
+  credentialFieldLabel: 'Repository credential value',
+  credentialActiveTitle: 'Active credential',
+  credentialIdLabel: 'Credential ID',
+  credentialCreatedLabel: 'Created',
+  credentialLastUsedLabel: 'Last used',
+  credentialNeverUsed: 'Never used',
+  credentialLostHint:
+    'If you lose the credential, rotate it here and update DIFFGUARD_ACTION_TOKEN in GitHub. The old credential stops working immediately.',
+  credentialFailed: 'Could not create the credential. Try again.',
+  secretsTitle: 'Add your GitHub secrets',
+  secretsWhy:
+    'The Action needs NVIDIA_API_KEY for the AI reviewer and DIFFGUARD_ACTION_TOKEN to authenticate its reports to DiffGuard.',
+  secretsRepoLabel: 'Repository',
+  secretsNamesTitle: 'Required repository secrets',
+  secretsNamesText: 'Add these exact names under Settings > Secrets and variables > Actions.',
+  secrets: [...REQUIRED_SECRETS],
+  secretsGithubTokenNote:
+    'GITHUB_TOKEN is supplied by GitHub Actions. Do not create it manually as a repository secret for this workflow.',
+  secretsOpenCta: 'Open GitHub Actions secrets',
+  secretsCopyCta: 'Copy',
+  secretsCopied: 'Copied',
+  secretsConfirmCta: "I've added both secrets",
+  secretsConfirming: 'Saving...',
+  secretsReviseCta: 'Revise confirmation',
+  secretsConfirmedLabel: 'User confirmed',
+  secretsConfirmedNote: 'Not independently verified. DiffGuard cannot read repository secret values.',
+  secretsConfirmedText: (who: string, date: string) => `Confirmed by ${who}${date ? ` on ${date}` : ''}.`,
+  secretsNeedCredential: 'Create the repository credential first, then add both secrets in GitHub.',
+  workflowTitle: 'Add the DiffGuard workflow',
+  workflowWhy:
+    'Run the existing AI Code Reviewer Action on pull-request events and send its report to DiffGuard.',
+  workflowPath: WORKFLOW_PATH,
+  workflowAction: `${ACTION_REPOSITORY}@${ACTION_REF}`,
+  workflowYaml: buildWorkflowYaml(),
+  workflowCopyCta: 'Copy workflow',
+  workflowCopied: 'Copied',
+  workflowDownloadCta: 'Download workflow',
+  workflowDownloaded: 'Downloaded',
+  workflowOpenRepoCta: 'Open repository',
+  workflowCommitNote: 'Commit this file to the repository so GitHub Actions can run it from the pull request branch.',
+  workflowPermissionsNote:
+    'Write permissions support review comments and same-repository Auto-Fix commits.',
+  workflowForkNote:
+    'Fork pull requests have GitHub token restrictions. Auto-Fix cannot push to forks.',
+  workflowTargetNote: 'Do not use pull_request_target as a workaround.',
+  workflowConfirmCta: "I've added the workflow",
+  workflowConfirming: 'Saving...',
+  workflowReviseCta: 'Revise confirmation',
+  workflowUserConfirmedNote:
+    'User confirmed. DiffGuard has not detected a workflow run yet, so this is not independently verified.',
+  workflowDetectedNote: 'Verified by a real workflow run reported by the Action.',
+  workflowRunLabel: (count: number) => `${count} workflow ${count === 1 ? 'run' : 'runs'} reported.`,
+  firstPrTitle: 'Open a pull request',
+  firstPrWhy: 'Open a pull request or push a new commit to an existing pull request on GitHub to trigger the review.',
+  firstPrOpenRepoCta: 'Open GitHub repository',
+  firstPrRunWorkflowCta: 'Run workflow',
+  firstPrRefreshCta: 'Refresh',
+  firstPrConfirmOpenCta: 'I opened or updated a pull request',
+  firstPrWaitingTitle: 'Waiting for the workflow report',
+  firstPrWaitingText:
+    'Keep this page open. DiffGuard checks for new reports without overloading the API. A review is marked received only after a real report arrives.',
+  firstPrLastChecked: 'Last checked',
+  firstPrWaitingNext: 'Waiting for the next report from the workflow.',
+  firstPrNoPrYet: 'No pull request has been reported yet. Open a pull request on GitHub.',
+  firstPrPending: 'The pull request or workflow was detected. Waiting for the review report.',
+  completionTitle: 'Your first review is here.',
+  completionText: 'This review comes from a real report received for this workspace.',
+  completionFailedTitle: 'Your first review report arrived',
+  completionFailedNote: 'The review reported an error. Open the review details to see what happened.',
+  completionOpenPrCta: 'Open pull request',
+  completionOpenReviewCta: 'Open review details',
+  completionOpenWorkflowCta: 'Open workflow run',
+  completionOpenCommitCta: 'Open commit',
+  completionOverviewCta: 'Go to Overview',
+  completionFindingsTitle: 'Findings',
+  completionNoFindings: 'No findings were reported for this review.',
+  completionFindingsCount: (count: number) => `${count} ${count === 1 ? 'finding' : 'findings'}`,
+  completionAutofixLink: 'View Auto-Fix evidence',
+  completionVerificationLink: 'View verification evidence',
+  severity: {
+    critical: 'Critical',
+    high: 'High',
+    medium: 'Medium',
+    low: 'Low',
+    info: 'Info',
+  } as Record<string, string>,
+  severityOrder: ['critical', 'high', 'medium', 'low', 'info'] as string[],
+  workflowExampleTitle: 'Action workflow example',
+  workflowExampleText: `Add this file as ${WORKFLOW_PATH}. The DiffGuard URL is ${DIFFGUARD_URL}.`,
+  firstReviewLink: 'View first review progress',
 }
 
 export const providersUi = {
@@ -921,7 +1202,7 @@ export const repositorySetupUi = {
   instructionsText: 'Add the secrets and workflow below to run reviews for this repository.',
   troubleshootingTitle: 'Troubleshooting',
   troubleshooting: [
-    'No Action credential: select Create Action credential, then copy the value into the repository secret DIFFGUARD_ACTION_TOKEN.',
+    'No Action credential: select Create credential, then copy the value into the repository secret DIFFGUARD_ACTION_TOKEN.',
     'Credential configured but no workflow run: check that the workflow passes diffguard-url and diffguard-token and runs on pull_request events.',
     'Workflow run reported but no review: the review may still be running. Open Reviews or cancel a stuck run with the workflow_run webhook enabled.',
     'Review failed: open it to see the error, often a missing NVIDIA_API_KEY or a revoked credential.',
@@ -930,41 +1211,144 @@ export const repositorySetupUi = {
   copied: 'Copied',
 }
 
+export const activityPageUi = {
+  loadingLabel: 'Loading activity',
+  loadError: 'Could not load activity. Check your connection and try again.',
+  retry: 'Try again',
+  title: 'Activity',
+  text: 'Events from real reviews, Auto-Fix attempts and verification runs in this workspace.',
+  emptyTitle: 'No activity recorded yet',
+  emptyText:
+    'Events appear here after a pull request review runs and reports to DiffGuard. Connect a repository and open a pull request on GitHub to start.',
+  emptyCta: 'Go to repositories',
+  filtersTitle: 'Filters',
+  searchLabel: 'Search pull requests',
+  searchPlaceholder: 'PR number, title or repository',
+  repositoryLabel: 'Repository',
+  allRepositories: 'All repositories',
+  typeLabel: 'Event type',
+  allTypes: 'All events',
+  typeReview: 'Reviews',
+  typeFix: 'Auto-Fix attempts',
+  typeVerification: 'Verification runs',
+  dateLabel: 'Date',
+  dateAll: 'All time',
+  date7: 'Last 7 days',
+  date30: 'Last 30 days',
+  clearFilters: 'Clear filters',
+  resultCount: (count: number) => `${count} ${count === 1 ? 'event' : 'events'}`,
+  noMatchesTitle: 'No events match these filters',
+  noMatchesText: 'Clear the filters to see all recorded activity.',
+  eventReview: 'Review',
+  eventFix: 'Auto-Fix',
+  eventVerification: 'Verification',
+  openReview: 'Open review',
+  openPullRequest: 'Open pull request',
+  openWorkflowRun: 'Open workflow run',
+  openCommit: 'Open commit',
+}
+
+export const firstReviewUi = {
+  title: 'Your first review',
+  text: 'These events come from saved workspace records. DiffGuard shows only events that really happened.',
+  loadingLabel: 'Loading first review progress',
+  loadError: 'Could not load first review progress. Check your connection and try again.',
+  retry: 'Try again',
+  refresh: 'Refresh',
+  noReviewTitle: 'Waiting for the first pull request',
+  noReviewText:
+    'Open a pull request on GitHub for a connected repository. The DiffGuard workflow reports each step here after it happens.',
+  openPullRequest: 'Open a pull request on GitHub',
+  viewSetup: 'View setup instructions',
+  manageRepositories: 'Manage repositories',
+  timelineTitle: 'Review progress',
+  timelineText: 'Real events from the review, workflow, Auto-Fix and verification records.',
+  noEvents: 'No events have been recorded yet.',
+  pullRequestLabel: 'Pull request',
+  workflowLabel: 'Workflow run',
+  commitLabel: 'Commit',
+  openPullRequestLink: 'Open pull request in GitHub',
+  openWorkflowLink: 'Open workflow run',
+  openCommitLink: 'Open commit',
+  openReviewLink: 'Open review details',
+  stateLabel: 'Review state',
+  state: {
+    queued: 'Queued',
+    running: 'Running',
+    completed: 'Completed',
+    failed: 'Failed',
+  } as Record<string, string>,
+  eventStatus: {
+    completed: 'Complete',
+    in_progress: 'In progress',
+    failed: 'Failed',
+    skipped: 'Skipped',
+  } as Record<string, string>,
+  summaryTitle: 'Review summary',
+  errorTitle: 'Review error',
+  findingsReceived: (count: number) => `${count} ${count === 1 ? 'finding' : 'findings'} received.`,
+  waitingNext: 'Waiting for the next report from the workflow.',
+  liveNote: 'This page refreshes while the review is still running.',
+}
+
+export const onboardingJourneyUi = {
+  progressTitle: 'Setup progress',
+  progressText: (done: number, total: number) => `${done} of ${total} complete`,
+  allCompleteTitle: 'Setup is complete',
+  allCompleteText: 'Every step has real evidence in this workspace.',
+  resumeTitle: 'Guided setup',
+  resumeText: 'Follow these six steps from GitHub App installation to the first review.',
+  stepDone: 'Completed',
+  stepPending: 'Not started',
+  stepUserConfirmed: 'User confirmed',
+  evidenceLabel: 'Status',
+  nextActionLabel: 'Next action',
+  firstReviewCta: 'View first review progress',
+}
+
 export const footer = {
   blurb: 'AI code review, controlled Auto-Fix and independent verification for GitHub pull requests.',
   columns: [
     {
       title: 'Product',
       links: [
-        { label: 'Features', href: '/features' },
+        { label: 'Product', href: '/features' },
         { label: 'How it works', href: '/how-it-works' },
         { label: 'Pricing', href: '/pricing' },
-        { label: 'Docs', href: '/docs' },
+        { label: 'Documentation', href: '/docs' },
       ],
     },
     {
-      title: 'Dashboard',
+      title: 'Workspace',
       links: [
         { label: 'Overview', href: '/dashboard' },
         { label: 'Repositories', href: '/dashboard/repositories' },
         { label: 'Reviews', href: '/dashboard/reviews' },
-        { label: 'Findings', href: '/dashboard/findings' },
+        { label: 'Auto-Fix', href: '/dashboard/autofix' },
         { label: 'Verification', href: '/dashboard/verification' },
+        { label: 'Activity', href: '/dashboard/activity' },
       ],
     },
     {
       title: 'Account',
       links: [
-        { label: 'Start for free', href: '/signup' },
+        { label: 'Get started', href: '/signup' },
         { label: 'Sign in', href: '/login' },
         { label: 'AI providers', href: '/dashboard/ai-providers' },
+        { label: 'Team', href: '/dashboard/team' },
         { label: 'Settings', href: '/dashboard/settings' },
       ],
     },
     {
-      title: 'Legal',
-      links: [{ label: 'Privacy' }, { label: 'Terms' }, { label: 'Security' }],
+      title: 'Resources',
+      links: [
+        { label: 'GitHub repository', href: githubRepositoryUrl, external: true },
+        { label: 'Onboarding and setup', href: '/dashboard/onboarding' },
+      ],
     },
-  ] as Array<{ title: string; links: Array<{ label: string; href?: string }> }>,
+  ] as Array<{
+    title: string
+    links: Array<{ label: string; href?: string; external?: boolean }>
+  }>,
   legal: `© ${new Date().getFullYear()} DiffGuard. All rights reserved.`,
 }

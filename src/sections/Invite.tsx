@@ -1,8 +1,10 @@
-import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react'
+import { CheckCircle2, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
-import { inviteUi } from '../content'
+import { Button } from '../components/Button'
 import { Logo } from '../components/Logo'
+import { Banner } from '../components/ui/Banner'
+import { inviteUi } from '../content'
 import { ApiError, apiRequest, apiPost } from '../lib/api'
 import { useSession } from '../lib/session'
 
@@ -63,40 +65,41 @@ export function InvitePage({ token }: { token: string }) {
   return (
     <div className="relative isolate flex min-h-dvh flex-col items-center justify-center bg-bg px-5">
       <Logo className="absolute left-5 top-6" />
-      <div className="depth relative w-full max-w-md rounded-card bg-surface p-7 text-center shadow-glow">
-        <h1 className="text-[20px] font-semibold tracking-[-0.02em]">{inviteUi.title}</h1>
+      <div className="w-full max-w-md rounded-[20px] border border-line-strong bg-panel p-7 text-center shadow-[var(--shadow-dialog)]">
+        <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-fg">{inviteUi.title}</h1>
 
         {accepted ? (
           <>
-            <CheckCircle2 className="mx-auto mt-4 size-6 text-ok" />
+            <CheckCircle2 className="mx-auto mt-4 size-6 text-ok" aria-hidden />
             <p className="mt-3 text-[16px] font-semibold text-fg">{inviteUi.successTitle}</p>
             <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{inviteUi.successText(accepted.workspaceName)}</p>
-            <a
-              href="/dashboard"
-              className="mt-5 inline-flex h-11 items-center justify-center rounded-control bg-fg px-5 text-[14px] font-medium text-bg transition-colors hover:bg-white"
-            >
+            <Button href="/dashboard" className="mt-5 w-full">
               {inviteUi.openWorkspaceCta}
-            </a>
+            </Button>
           </>
         ) : !me ? (
           <>
             <p className="mt-2 text-[14px] leading-relaxed text-muted">
               Sign in with GitHub to check and accept this invitation.
             </p>
-            <a
-              href={`/login?next=${encodeURIComponent(`/invite/${token}`)}`}
-              className="mt-5 inline-flex h-11 items-center justify-center rounded-control bg-fg px-5 text-[14px] font-medium text-bg transition-colors hover:bg-white"
-            >
+            <Button href={`/login?next=${encodeURIComponent(`/invite/${token}`)}`} className="mt-5 w-full">
               {inviteUi.signInCta}
-            </a>
+            </Button>
           </>
         ) : status === 'loading' ? (
           <p className="mt-4 flex items-center justify-center gap-2 text-[13px] text-muted">
-            <Loader2 className="size-4 animate-spin" />
+            <Loader2 className="size-4 animate-spin" aria-hidden />
             {inviteUi.loading}
           </p>
         ) : status === 'error' || !inspection ? (
-          <p className="mt-4 text-[13px] text-muted">{inviteUi.invalid}</p>
+          <div className="mt-4 space-y-4">
+            <Banner tone="danger" className="text-left">
+              {inviteUi.invalid}
+            </Banner>
+            <Button href="/dashboard" variant="secondary" className="w-full">
+              Return to workspace
+            </Button>
+          </div>
         ) : inspection.valid ? (
           <>
             <p className="mt-2 text-[14px] leading-relaxed text-muted">
@@ -107,31 +110,33 @@ export function InvitePage({ token }: { token: string }) {
             </p>
             <p className="mt-1 break-all text-[12px] text-faint">{inspection.email}</p>
             {acceptError ? (
-              <p role="alert" className="mt-3 flex items-start justify-center gap-2 text-[12px] text-accent-3">
-                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+              <Banner tone="danger" className="mt-3 text-left">
                 {acceptError}
-              </p>
+              </Banner>
             ) : null}
-            <button
-              type="button"
+            <Button
               onClick={() => void accept()}
-              disabled={accepting}
-              className="mt-5 inline-flex h-11 w-full items-center justify-center rounded-control bg-fg px-5 text-[14px] font-medium text-bg transition-colors hover:bg-white disabled:opacity-50"
+              loading={accepting}
+              loadingLabel={inviteUi.accepting}
+              className="mt-5 w-full"
             >
-              {accepting ? inviteUi.accepting : inviteUi.acceptCta}
-            </button>
+              {inviteUi.acceptCta}
+            </Button>
           </>
         ) : (
-          <>
-            <p className="mt-4 text-[14px] leading-relaxed text-muted">
+          <div className="mt-4 space-y-4">
+            <Banner tone="warning" className="text-left">
               {inspection.reason === 'email_mismatch'
                 ? inviteUi.emailMismatchSignedIn(me.user.email)
                 : reasonMessages[inspection.reason] ?? inviteUi.invalid}
-            </p>
+            </Banner>
             {inspection.reason === 'email_mismatch' ? (
-              <p className="mt-2 text-[12px] text-faint">{inviteUi.emailMismatch}</p>
+              <p className="text-[12px] text-faint">{inviteUi.emailMismatch}</p>
             ) : null}
-          </>
+            <Button href="/dashboard" variant="secondary" className="w-full">
+              Return to workspace
+            </Button>
+          </div>
         )}
       </div>
     </div>

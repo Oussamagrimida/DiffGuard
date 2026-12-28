@@ -1,0 +1,58 @@
+name: Security & Verification Checks
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2 / v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Verify no local secret files are tracked
+        run: |
+          if git ls-files --error-unmatch .dev.vars .env 2>/dev/null; then
+            echo "Secret file must not be tracked in Git."
+            exit 1
+          fi
+
+      - name: Run typecheck
+        run: bun run typecheck
+
+      - name: Run tests
+        run: bun test tests
+
+      - name: Run production build
+        run: bun run build
+
+      - name: Run Trivy filesystem vulnerability scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          skip-dirs: node_modules,dist,.wrangler
+          ignore-unfixed: false
+          exit-code: '1'
+          severity: CRITICAL,HIGH,MEDIUM
+
+  osv-scan:
+    permissions:
+      contents: read
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+    with:
+      scan-args: -L bun.lock -r .

@@ -349,12 +349,15 @@ test('disconnecting the installation requires workspace permission and preserves
   expect(overview.body.repositories).toEqual([])
   expect(overview.body.recentReviews).toHaveLength(1)
 
-  // Rows and history are kept in D1.
-  expect((sqlite.query("SELECT status FROM github_installations WHERE id = ?").get(installationRowId) as any).status).toBe(
-    'removed',
-  )
+  // The workspace link is removed locally. GitHub access status and repository
+  // records are kept in D1 so the history stays readable.
+  const installationRow = sqlite
+    .query('SELECT status, workspace_linked FROM github_installations WHERE id = ?')
+    .get(installationRowId) as any
+  expect(installationRow.status).toBe('active')
+  expect(installationRow.workspace_linked).toBe(0)
   expect(
-    (sqlite.query("SELECT COUNT(*) AS n FROM repositories WHERE status = 'removed'").get() as any).n,
+    (sqlite.query("SELECT COUNT(*) AS n FROM repositories WHERE workspace_id = ? AND status = 'active'").get(workspaceId) as any).n,
   ).toBe(2)
   expect((sqlite.query('SELECT COUNT(*) AS n FROM pull_requests').get() as any).n).toBe(1)
   expect((sqlite.query('SELECT COUNT(*) AS n FROM reviews').get() as any).n).toBe(1)

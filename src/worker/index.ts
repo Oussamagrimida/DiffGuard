@@ -46,6 +46,8 @@ import {
   installBindingCookieOptions,
   listWorkspaceInstallations,
   mapRepository,
+  markInstallationUnavailable,
+  setInstallationSyncFailed,
   syncInstallation,
   type RepositoryRow,
 } from './installations'
@@ -59,7 +61,13 @@ import {
 import { getWorkspaceOverview } from './overview'
 import { handleWorkflowRunEvent } from './reviewReconciliation'
 import { getWorkspaceReview, listWorkspaceReviews } from './reviews'
-import { getWorkspaceOnboarding } from './onboarding'
+import {
+  getWorkspaceOnboarding,
+  selectOnboardingRepository,
+  setOnboardingConfirmation,
+  type OnboardingMutationResult,
+} from './onboarding'
+import { getWorkspaceFirstReview } from './firstReview'
 import {
   getWorkspaceActivity,
   listWorkspaceAutofixAttempts,
@@ -85,6 +93,13 @@ import {
   getNvidiaProviderView,
   removeNvidiaSetup,
 } from './providerCredentials'
+import {
+  RATE_LIMIT_PERIOD_SECONDS,
+  checkRateLimit,
+  hashedIpKey,
+  hashedTokenKey,
+  rateLimitResponse,
+} from './rateLimit'
 import type { AppEnv } from './types'
 
 // The Worker in front of the static site. Product API routes live under
@@ -97,19 +112,51 @@ import type { AppEnv } from './types'
 
 const app = new Hono<AppEnv>()
 
+export const DOCUMENT_CSP_REPORT_ONLY = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src-elem 'self' https://fonts.googleapis.com",
+  "style-src-attr 'unsafe-inline'",
+  "img-src 'self' data: https://avatars.githubusercontent.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self' https://github.com",
+  "frame-ancestors 'none'",
+].join('; ')
+
+export const API_CSP = "default-src 'none'; frame-ancestors 'none'"
+
 // Security response headers for API responses and asset responses passed
-// through the Worker. HSTS is sent only on HTTPS requests.
+// through the Worker. HSTS is sent only on HTTPS requests without unverified
+// includeSubDomains.
 app.use('*', async (c, next) => {
   await next()
   const response = c.res
   const headers = new Headers(response.headers)
+  const isApi = c.req.path.startsWith('/api/')
+  const contentType = headers.get('content-type')?.toLowerCase() ?? ''
+  const isHtml = !isApi && contentType.includes('text/html')
+
   headers.set('X-Content-Type-Options', 'nosniff')
   headers.set('X-Frame-Options', 'DENY')
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
   headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
-  headers.set('Content-Security-Policy', "frame-ancestors 'none'")
+  headers.set('Cross-Origin-Resource-Policy', 'same-origin')
+
+  if (isApi) {
+    headers.set('Content-Security-Policy', API_CSP)
+  } else {
+    headers.set('Content-Security-Policy', "frame-ancestors 'none'")
+    if (isHtml) {
+      headers.set('Content-Security-Policy-Report-Only', DOCUMENT_CSP_REPORT_ONLY)
+      headers.set('Cross-Origin-Opener-Policy', 'same-origin')
+    }
+  }
+
   if (isSecureRequest(c.req.url)) {
-    headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+    headers.set('Strict-Transport-Security', 'max-age=31536000')
   }
   c.res = new Response(response.body, {
     status: response.status,
@@ -459,6 +506,12 @@ app.post('/api/v1/workspaces/:workspaceId/invitations', requireAuth, async (c) =
   if (!canManageWorkspace(workspace.role)) {
     return c.json({ error: 'Only workspace owners and admins can invite members.' }, 403)
   }
+  const rl = await checkRateLimit(
+    c.env.RL_SENSITIVE_MUTATION,
+    `inv-mgmt:${c.var.session.user.id}:${workspace.id}`,
+    'RL_SENSITIVE_MUTATION',
+  )
+  if (!rl.allowed) return rateLimitResponse(c, 'Too many invitation requests. Try again shortly.')
   const body = await c.req.json<{ email?: unknown; role?: unknown }>().catch(() => null)
   try {
     const created = await createInvitation(c.env.DB, {
@@ -490,6 +543,12 @@ app.post('/api/v1/workspaces/:workspaceId/invitations/:invitationId/revoke', req
   if (!canManageWorkspace(workspace.role)) {
     return c.json({ error: 'Only workspace owners and admins can revoke invitations.' }, 403)
   }
+  const rl = await checkRateLimit(
+    c.env.RL_SENSITIVE_MUTATION,
+    `inv-mgmt:${c.var.session.user.id}:${workspace.id}`,
+    'RL_SENSITIVE_MUTATION',
+  )
+  if (!rl.allowed) return rateLimitResponse(c, 'Too many invitation requests. Try again shortly.')
   try {
     await revokeInvitation(c.env.DB, {
       workspaceId: workspace.id,
@@ -506,18 +565,34 @@ app.post('/api/v1/workspaces/:workspaceId/invitations/:invitationId/revoke', req
 // match the invited address. Accepting adds the membership, marks the token
 // used once and switches the session to that workspace.
 app.get('/api/v1/invitations/:token', requireAuth, async (c) => {
+  const token = c.req.param('token') ?? ''
+  const [actorRl, tokenRl] = await Promise.all([
+    checkRateLimit(c.env.RL_INVITE_TOKEN, `inv-tok-actor:${c.var.session.user.id}`, 'RL_INVITE_TOKEN'),
+    checkRateLimit(c.env.RL_INVITE_TOKEN, await hashedTokenKey('inv-tok-hash', token), 'RL_INVITE_TOKEN'),
+  ])
+  if (!actorRl.allowed || !tokenRl.allowed) {
+    return rateLimitResponse(c, 'Too many invitation attempts. Try again shortly.')
+  }
   const status = await inspectInvitation(
     c.env.DB,
-    c.req.param('token') ?? '',
+    token,
     c.var.session.user.email,
   )
   return c.json({ invitation: status })
 })
 
 app.post('/api/v1/invitations/:token/accept', requireAuth, async (c) => {
+  const token = c.req.param('token') ?? ''
+  const [actorRl, tokenRl] = await Promise.all([
+    checkRateLimit(c.env.RL_INVITE_TOKEN, `inv-tok-actor:${c.var.session.user.id}`, 'RL_INVITE_TOKEN'),
+    checkRateLimit(c.env.RL_INVITE_TOKEN, await hashedTokenKey('inv-tok-hash', token), 'RL_INVITE_TOKEN'),
+  ])
+  if (!actorRl.allowed || !tokenRl.allowed) {
+    return rateLimitResponse(c, 'Too many invitation attempts. Try again shortly.')
+  }
   try {
     const accepted = await acceptInvitation(c.env.DB, {
-      token: c.req.param('token') ?? '',
+      token,
       userId: c.var.session.user.id,
       userEmail: c.var.session.user.email,
     })
@@ -574,12 +649,14 @@ app.get('/api/v1/workspaces/:workspaceId/repositories', requireAuth, async (c) =
   // Connected repositories only. Disconnected and removed repositories stay in
   // D1 (with their review history) but are not part of the connected list.
   const rows = await c.env.DB.prepare(
-    `SELECT *
-     FROM repositories
-     WHERE workspace_id = ? AND status = 'active'
-     ORDER BY owner, name`,
+    `SELECT r.*
+     FROM repositories r
+     JOIN github_installations i ON i.id = r.installation_id
+     WHERE r.workspace_id = ? AND r.status = 'active'
+       AND i.workspace_id = ? AND i.workspace_linked = 1 AND i.status <> 'removed'
+     ORDER BY r.owner, r.name`,
   )
-    .bind(workspace.id)
+    .bind(workspace.id, workspace.id)
     .all<RepositoryRow>()
   const repositories = (rows.results ?? []).map((row) => mapRepository(row))
   return c.json({ repositories })
@@ -621,8 +698,74 @@ app.get('/api/v1/workspaces/:workspaceId/overview', requireAuth, async (c) => {
 app.get('/api/v1/workspaces/:workspaceId/onboarding', requireAuth, async (c) => {
   const workspace = await getWorkspaceMembership(c.env.DB, c.req.param('workspaceId'), c.var.session.user.id)
   if (!workspace) return c.json({ error: 'Workspace not found.' }, 404)
-  const onboarding = await getWorkspaceOnboarding(c.env.DB, workspace, c.env)
+  const onboarding = await getWorkspaceOnboarding(c.env.DB, workspace, c.env, c.var.session.user)
   return c.json({ onboarding })
+})
+
+function onboardingMutationError(c: Context<AppEnv>, result: Extract<OnboardingMutationResult, { ok: false }>) {
+  if (result.code === 'not_found') return c.json({ error: result.message, code: result.code }, 404)
+  if (result.code === 'invalid_step') return c.json({ error: result.message, code: result.code }, 400)
+  return c.json({ error: result.message, code: result.code }, 409)
+}
+
+// Select the repository for the guided first-review journey. Only workspace
+// owners and admins can change setup. The repository must belong to this
+// workspace and still have GitHub App access.
+app.post('/api/v1/workspaces/:workspaceId/onboarding/select-repository', requireAuth, async (c) => {
+  const workspace = await getWorkspaceMembership(c.env.DB, c.req.param('workspaceId'), c.var.session.user.id)
+  if (!workspace) return c.json({ error: 'Workspace not found.' }, 404)
+  if (!canManageWorkspace(workspace.role)) {
+    return c.json({ error: 'Only workspace owners and admins can change onboarding setup.' }, 403)
+  }
+  const body = await c.req.json<{ repositoryId?: unknown }>().catch(() => null)
+  const repositoryId = typeof body?.repositoryId === 'string' ? body.repositoryId.trim() : ''
+  if (!repositoryId) return c.json({ error: 'Choose a repository first.' }, 400)
+  const result = await selectOnboardingRepository(c.env.DB, {
+    workspaceId: workspace.id,
+    repositoryId,
+    userId: c.var.session.user.id,
+  })
+  if (!result.ok) return onboardingMutationError(c, result)
+  const onboarding = await getWorkspaceOnboarding(c.env.DB, workspace, c.env, c.var.session.user)
+  return c.json({ ok: true, onboarding })
+})
+
+// Confirm or revise a user-confirmed onboarding step (repository secrets or
+// workflow). Never accept secret values: only the confirmation itself.
+app.post('/api/v1/workspaces/:workspaceId/onboarding/steps/:stepKey/confirm', requireAuth, async (c) => {
+  const workspace = await getWorkspaceMembership(c.env.DB, c.req.param('workspaceId'), c.var.session.user.id)
+  if (!workspace) return c.json({ error: 'Workspace not found.' }, 404)
+  if (!canManageWorkspace(workspace.role)) {
+    return c.json({ error: 'Only workspace owners and admins can change onboarding setup.' }, 403)
+  }
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null)
+  if (
+    body &&
+    ['secret', 'apiKey', 'nvidiaApiKey', 'token', 'diffguardToken', 'value', 'key', 'password'].some(
+      (key) => typeof body[key] === 'string',
+    )
+  ) {
+    return c.json({ error: 'Do not send secret values to DiffGuard. Add them as GitHub Actions secrets instead.' }, 400)
+  }
+  const repositoryId = typeof body?.repositoryId === 'string' ? body.repositoryId.trim() : ''
+  if (!repositoryId) return c.json({ error: 'Choose a repository first.' }, 400)
+  const result = await setOnboardingConfirmation(c.env.DB, {
+    workspaceId: workspace.id,
+    repositoryId,
+    stepKey: c.req.param('stepKey') ?? '',
+    confirmed: body?.confirmed !== false,
+    userId: c.var.session.user.id,
+  })
+  if (!result.ok) return onboardingMutationError(c, result)
+  const onboarding = await getWorkspaceOnboarding(c.env.DB, workspace, c.env, c.var.session.user)
+  return c.json({ ok: true, onboarding })
+})
+
+app.get('/api/v1/workspaces/:workspaceId/first-review', requireAuth, async (c) => {
+  const workspace = await getWorkspaceMembership(c.env.DB, c.req.param('workspaceId'), c.var.session.user.id)
+  if (!workspace) return c.json({ error: 'Workspace not found.' }, 404)
+  const firstReview = await getWorkspaceFirstReview(c.env.DB, workspace.id)
+  return c.json({ firstReview })
 })
 
 app.get('/api/v1/workspaces/:workspaceId/activity', requireAuth, async (c) => {
@@ -696,20 +839,28 @@ app.get('/api/v1/workspaces/:workspaceId/findings', requireAuth, async (c) => {
 // Step 1: authenticated workspace owner or admin starts the install flow.
 // The state is bound to the user, workspace and a browser cookie.
 app.get('/api/v1/workspaces/:workspaceId/github/install/start', async (c) => {
+  const returnTo = c.req.query('from') === 'onboarding' ? 'onboarding' : 'repositories'
+  const returnPath = returnTo === 'onboarding' ? '/dashboard/onboarding' : '/dashboard/repositories'
   const session = await getSessionFromRequest(c)
   if (!session) {
-    return c.redirect(`/login?next=${encodeURIComponent('/dashboard/repositories')}`, 302)
+    return c.redirect(`/login?next=${encodeURIComponent(returnPath)}`, 302)
   }
   const workspace = await getWorkspaceMembership(c.env.DB, c.req.param('workspaceId'), session.user.id)
   // 404 and 403 both redirect to the same generic error to avoid confirming
   // that a workspace exists to an outsider.
-  if (!workspace) return c.redirect('/dashboard/repositories?github_app=forbidden', 302)
+  if (!workspace) return c.redirect(`${returnPath}?github_app=forbidden`, 302)
   if (!canManageWorkspace(workspace.role)) {
-    return c.redirect('/dashboard/repositories?github_app=owner_required', 302)
+    return c.redirect(`${returnPath}?github_app=owner_required`, 302)
   }
+  const rl = await checkRateLimit(
+    c.env.RL_SENSITIVE_MUTATION,
+    `gh-inst:${session.user.id}`,
+    'RL_SENSITIVE_MUTATION',
+  )
+  if (!rl.allowed) return rateLimitResponse(c, 'Too many GitHub installation requests. Try again shortly.')
   if (!githubAppConfigured(c.env)) {
     logMissingGithubApp('install start', c.env)
-    return c.redirect('/dashboard/repositories?github_app=not_configured', 302)
+    return c.redirect(`${returnPath}?github_app=not_configured`, 302)
   }
 
   // GitHub's install page redirects to the configure page and drops the state
@@ -734,13 +885,13 @@ app.get('/api/v1/workspaces/:workspaceId/github/install/start', async (c) => {
         workspaceId: workspace.id,
         installationId: matchedInstallationId,
       })
-      if (result.ok) return c.redirect('/dashboard/repositories?github_app=installed', 302)
-      return c.redirect(`/dashboard/repositories?github_app=${result.code}`, 302)
+      if (result.ok) return c.redirect(`${returnPath}?github_app=installed`, 302)
+      return c.redirect(`${returnPath}?github_app=${result.code}`, 302)
     }
   }
 
   const bindingToken = randomToken(32)
-  const state = await createInstallState(c.env.DB, workspace.id, session.user.id, bindingToken)
+  const state = await createInstallState(c.env.DB, workspace.id, session.user.id, bindingToken, returnTo)
   setCookie(c, INSTALL_BINDING_COOKIE, bindingToken, installBindingCookieOptions(c.req.url))
   const installUrl = new URL(
     `https://github.com/apps/${encodeURIComponent(c.env.GITHUB_APP_SLUG!)}/installations/new`,
@@ -760,15 +911,22 @@ app.get('/api/v1/github/setup', async (c) => {
       secure: isSecureRequest(c.req.url),
       sameSite: 'Lax',
     })
-  const fail = (code: string) => {
+  const fail = (code: string, returnTo?: 'repositories' | 'onboarding') => {
     clearBinding()
-    return c.redirect(`/dashboard/repositories?github_app=${code}`, 302)
+    const base = returnTo === 'onboarding' ? '/dashboard/onboarding' : '/dashboard/repositories'
+    return c.redirect(`${base}?github_app=${code}`, 302)
   }
 
   const session = await getSessionFromRequest(c)
   if (!session) {
     return c.redirect(`/login?next=${encodeURIComponent('/dashboard/repositories')}`, 302)
   }
+  const rl = await checkRateLimit(
+    c.env.RL_SENSITIVE_MUTATION,
+    `gh-inst:${session.user.id}`,
+    'RL_SENSITIVE_MUTATION',
+  )
+  if (!rl.allowed) return rateLimitResponse(c, 'Too many GitHub installation requests. Try again shortly.')
   if (!githubAppConfigured(c.env)) {
     logMissingGithubApp('setup', c.env)
     return fail('not_configured')
@@ -779,23 +937,25 @@ app.get('/api/v1/github/setup', async (c) => {
   const bindingToken = getCookie(c, INSTALL_BINDING_COOKIE) ?? ''
   const saved = await consumeInstallState(c.env.DB, state, bindingToken)
   if (!saved) return fail('invalid_state')
-  if (saved.userId !== session.user.id) return fail('forbidden')
+  const returnTo = saved.returnTo
+  if (saved.userId !== session.user.id) return fail('forbidden', returnTo)
   const workspace = await getWorkspaceMembership(c.env.DB, saved.workspaceId, session.user.id)
-  if (!workspace || !canManageWorkspace(workspace.role)) return fail('forbidden')
+  if (!workspace || !canManageWorkspace(workspace.role)) return fail('forbidden', returnTo)
 
   const setupAction = url.searchParams.get('setup_action') ?? ''
-  if (setupAction === 'request') return fail('request_pending')
-  if (setupAction !== 'install' && setupAction !== 'update') return fail('invalid_request')
+  if (setupAction === 'request') return fail('request_pending', returnTo)
+  if (setupAction !== 'install' && setupAction !== 'update') return fail('invalid_request', returnTo)
 
   const installationParam = url.searchParams.get('installation_id') ?? ''
-  if (!/^[0-9]{1,15}$/.test(installationParam)) return fail('invalid_installation')
+  if (!/^[0-9]{1,15}$/.test(installationParam)) return fail('invalid_installation', returnTo)
   const installationId = Number(installationParam)
-  if (!Number.isSafeInteger(installationId) || installationId <= 0) return fail('invalid_installation')
+  if (!Number.isSafeInteger(installationId) || installationId <= 0) return fail('invalid_installation', returnTo)
 
   const result = await associateInstallation(c.env, { workspaceId: workspace.id, installationId })
-  if (!result.ok) return fail(result.code)
+  if (!result.ok) return fail(result.code, returnTo)
   clearBinding()
-  return c.redirect('/dashboard/repositories?github_app=installed', 302)
+  const base = returnTo === 'onboarding' ? '/dashboard/onboarding' : '/dashboard/repositories'
+  return c.redirect(`${base}?github_app=installed`, 302)
 })
 
 app.get('/api/v1/workspaces/:workspaceId/github/installation', requireAuth, async (c) => {
@@ -828,6 +988,9 @@ app.post('/api/v1/workspaces/:workspaceId/installations/:installationId/sync', r
   if (installation.status === 'removed') {
     return c.json({ error: 'This installation was removed in GitHub.' }, 409)
   }
+  if (installation.workspace_linked !== 1) {
+    return c.json({ error: 'This installation is disconnected from this workspace. Link it again first.' }, 409)
+  }
   if (installation.status === 'suspended') {
     return c.json({ error: 'This installation is suspended in GitHub.' }, 409)
   }
@@ -836,8 +999,14 @@ app.post('/api/v1/workspaces/:workspaceId/installations/:installationId/sync', r
     return c.json({ ok: true, sync })
   } catch (error) {
     if (error instanceof GithubAppError && error.code === 'not_found') {
+      await markInstallationUnavailable(c.env.DB, workspace.id, installation.id)
       return c.json({ error: 'GitHub no longer has this installation.' }, 409)
     }
+    await setInstallationSyncFailed(
+      c.env.DB,
+      installation.id,
+      'Repository synchronization failed. Try again.',
+    )
     return c.json({ error: 'Repository synchronization failed. Try again.' }, 502)
   }
 })
@@ -877,6 +1046,9 @@ function repositoryConnectionHandler(action: 'connect' | 'disconnect') {
       if (result.code === 'not_found') return c.json({ error: 'Repository not found.' }, 404)
       if (result.code === 'installation_removed') {
         return c.json({ error: 'This installation was removed in GitHub.' }, 409)
+      }
+      if (result.code === 'installation_unlinked') {
+        return c.json({ error: 'This installation is disconnected from this workspace. Link it again first.' }, 409)
       }
       if (result.code === 'installation_inactive') {
         return c.json({ error: 'This installation is suspended in GitHub.' }, 409)
@@ -920,6 +1092,12 @@ app.post('/api/v1/workspaces/:workspaceId/repositories/:repositoryId/action-cred
   if (!canManageWorkspace(workspace.role)) {
     return c.json({ error: 'Only workspace owners and admins can manage Action credentials.' }, 403)
   }
+  const rl = await checkRateLimit(
+    c.env.RL_SENSITIVE_MUTATION,
+    `cred:${c.var.session.user.id}:${workspace.id}`,
+    'RL_SENSITIVE_MUTATION',
+  )
+  if (!rl.allowed) return rateLimitResponse(c, 'Too many credential requests. Try again shortly.')
   const body = await c.req.json<{ secret?: unknown }>().catch(() => null)
   const secret = typeof body?.secret === 'string' ? body.secret : ''
   try {
@@ -947,6 +1125,12 @@ app.post(
     if (!canManageWorkspace(workspace.role)) {
       return c.json({ error: 'Only workspace owners and admins can manage Action credentials.' }, 403)
     }
+    const rl = await checkRateLimit(
+      c.env.RL_SENSITIVE_MUTATION,
+      `cred:${c.var.session.user.id}:${workspace.id}`,
+      'RL_SENSITIVE_MUTATION',
+    )
+    if (!rl.allowed) return rateLimitResponse(c, 'Too many credential requests. Try again shortly.')
     try {
       const state = await revokeActionCredential(c.env, {
         workspaceId: workspace.id,
@@ -976,7 +1160,15 @@ app.post('/api/v1/webhooks/github', async (c) => {
   const rawBody = await c.req.text()
 
   const valid = await verifyWebhookSignature(webhookSecret, rawBody, signatureHeader)
-  if (!valid) return c.json({ error: 'Invalid signature.' }, 401)
+  if (!valid) {
+    const rl = await checkRateLimit(
+      c.env.RL_WEBHOOK_INVALID,
+      await hashedIpKey('wh-bad', c.req.raw.headers),
+      'RL_WEBHOOK_INVALID',
+    )
+    if (!rl.allowed) return rateLimitResponse(c, 'Too many invalid webhook requests.')
+    return c.json({ error: 'Invalid signature.' }, 401)
+  }
   if (!deliveryId || !event) return c.json({ error: 'Missing webhook headers.' }, 400)
   if (deliveryId.length > 200) return c.json({ error: 'Delivery id is too long.' }, 400)
 
@@ -1030,7 +1222,8 @@ app.post('/api/v1/webhooks/github', async (c) => {
 app.post('/api/v1/action/results', async (c) => {
   const rawBody = await c.req.text()
   const result = await handleActionIngest(c.env, rawBody, c.req.raw.headers)
-  return c.json(result.body, result.status as 200 | 400 | 401 | 404 | 409 | 500 | 503)
+  if (result.status === 429) c.header('Retry-After', String(RATE_LIMIT_PERIOD_SECONDS))
+  return c.json(result.body, result.status as 200 | 400 | 401 | 404 | 409 | 429 | 500 | 503)
 })
 
 // Signed Auto-Fix lifecycle reports. Same repository credential and HMAC
@@ -1038,7 +1231,8 @@ app.post('/api/v1/action/results', async (c) => {
 app.post('/api/v1/action/autofix', async (c) => {
   const rawBody = await c.req.text()
   const result = await handleAutofixIngest(c.env, rawBody, c.req.raw.headers)
-  return c.json(result.body, result.status as 200 | 400 | 401 | 404 | 409 | 500 | 503)
+  if (result.status === 429) c.header('Retry-After', String(RATE_LIMIT_PERIOD_SECONDS))
+  return c.json(result.body, result.status as 200 | 400 | 401 | 404 | 409 | 429 | 500 | 503)
 })
 
 app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404))

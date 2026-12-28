@@ -1,4 +1,6 @@
+import { MotionConfig } from 'motion/react'
 import { PublicLayout } from './components/PublicLayout'
+import { ToastProvider } from './components/ui/Toast'
 import { InvitePage } from './sections/Invite'
 import { Dashboard } from './dashboard/Dashboard'
 import { Auth } from './sections/Auth'
@@ -9,6 +11,7 @@ import { Features } from './sections/Features'
 import { Hero } from './sections/Hero'
 import { LogoCloud } from './sections/LogoCloud'
 import { Pricing } from './sections/Pricing'
+import { ProblemValue } from './sections/ProblemValue'
 import { Showcase } from './sections/Showcase'
 import { Steps } from './sections/Steps'
 import { dashboard } from './content'
@@ -16,6 +19,16 @@ import { dashboard } from './content'
 // Public pages, auth screens and the dashboard layout share one route switch.
 // Each page is built from sections; copy for each lives in src/content.ts.
 export function App() {
+  return (
+    <MotionConfig reducedMotion="user">
+      <ToastProvider>
+        <AppRoutes />
+      </ToastProvider>
+    </MotionConfig>
+  )
+}
+
+function AppRoutes() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
 
   if (path === '/signup' || path === '/login' || path === '/signin') {
@@ -36,6 +49,14 @@ export function App() {
     return <Dashboard section="reviews" />
   }
 
+  if (path === '/dashboard/get-started') {
+    return <Dashboard section="onboarding" />
+  }
+
+  if (path === '/dashboard' || path === '/dashboard/overview') {
+    return <Dashboard section="overview" home />
+  }
+
   if (path === '/dashboard' || path.startsWith('/dashboard/')) {
     const requested = path === '/dashboard' ? 'overview' : path.slice('/dashboard/'.length)
     return <Dashboard section={dashboard.pages[requested] ? requested : 'overview'} />
@@ -45,24 +66,32 @@ export function App() {
     case '/features':
       return (
         <PublicLayout>
-          <Features />
-          <Cta />
+          <div className="pt-24">
+            <Features />
+            <ProblemValue />
+            <Steps />
+            <Cta />
+          </div>
         </PublicLayout>
       )
     case '/how-it-works':
       return (
         <PublicLayout>
-          <Steps />
-          <Showcase />
-          <Cta />
+          <div className="pt-24">
+            <Steps />
+            <Showcase />
+            <Cta />
+          </div>
         </PublicLayout>
       )
     case '/pricing':
       return (
         <PublicLayout>
-          <Pricing />
-          <Faq />
-          <Cta />
+          <div className="pt-24">
+            <Pricing />
+            <Faq />
+            <Cta />
+          </div>
         </PublicLayout>
       )
     case '/docs':
@@ -77,9 +106,10 @@ export function App() {
         <PublicLayout>
           <Hero />
           <LogoCloud />
+          <ProblemValue />
           <Features />
-          <Steps />
           <Showcase />
+          <Steps />
           <Pricing />
           <Faq />
           <Cta />

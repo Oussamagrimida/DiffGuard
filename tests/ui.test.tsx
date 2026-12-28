@@ -40,37 +40,37 @@ function withSession(status: SessionValue['status'], me: Me | null, node: ReactN
 test('landing navigation shows signed-out actions only when signed out', () => {
   const signedOut = withSession('signedOut', null, <Nav />)
   expect(signedOut).toContain('Sign in')
-  expect(signedOut).toContain('Start for free')
-  expect(signedOut).not.toContain('Open dashboard')
+  expect(signedOut).toContain('Get started')
+  expect(signedOut).not.toContain('Open workspace')
 
   const signedIn = withSession('ready', alice, <Nav />)
-  expect(signedIn).toContain('Dashboard')
+  expect(signedIn).toContain('Open workspace')
   expect(signedIn).toContain('Account menu for Alice Dev')
   expect(signedIn).toContain('href="/dashboard"')
   expect(signedIn).not.toContain('Sign in')
-  expect(signedIn).not.toContain('Start for free')
+  expect(signedIn).not.toContain('Get started')
 
   // While the session loads, no signed-out buttons flash in the navigation.
   const loading = withSession('loading', null, <Nav />)
   expect(loading).not.toContain('Sign in')
-  expect(loading).not.toContain('Start for free')
+  expect(loading).not.toContain('Get started')
   expect(loading).not.toContain('Dashboard')
 })
 
 test('landing hero and account menu follow the authenticated session', () => {
   const signedOutHero = withSession('signedOut', null, <Hero />)
-  expect(signedOutHero).toContain('Start for free')
+  expect(signedOutHero).toContain('Get started')
   expect(signedOutHero).toContain('href="/signup"')
-  expect(signedOutHero).not.toContain('Open dashboard')
+  expect(signedOutHero).not.toContain('Open workspace')
 
   const signedInHero = withSession('ready', alice, <Hero />)
-  expect(signedInHero).toContain('Open dashboard')
+  expect(signedInHero).toContain('Open workspace')
   expect(signedInHero).toContain('href="/dashboard"')
-  expect(signedInHero).not.toContain('Start for free')
+  expect(signedInHero).not.toContain('Get started')
 
   const loadingHero = withSession('loading', null, <Hero />)
-  expect(loadingHero).not.toContain('Start for free')
-  expect(loadingHero).not.toContain('Open dashboard')
+  expect(loadingHero).not.toContain('Get started')
+  expect(loadingHero).not.toContain('Open workspace')
 
   // The account menu contains real profile data, workspace settings, GitHub
   // integration management and sign out.
@@ -92,12 +92,12 @@ test('landing hero and account menu follow the authenticated session', () => {
 test('navigation and hero stay neutral when the session check fails', () => {
   const navError = withSession('error', null, <Nav />)
   expect(navError).not.toContain('Sign in')
-  expect(navError).not.toContain('Start for free')
-  expect(navError).not.toContain('Open dashboard')
+  expect(navError).not.toContain('Get started')
+  expect(navError).not.toContain('Open workspace')
 
   const heroError = withSession('error', null, <Hero />)
-  expect(heroError).not.toContain('Start for free')
-  expect(heroError).not.toContain('Open dashboard')
+  expect(heroError).not.toContain('Get started')
+  expect(heroError).not.toContain('Open workspace')
 })
 
 const reviewBase = {

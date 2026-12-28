@@ -613,56 +613,87 @@ test('onboarding progress is derived from real records and never marks unverifie
   const empty = await request(env, `/api/v1/workspaces/${aliceWorkspace}/onboarding`, { cookie: alice.cookie })
   expect(empty.response.status).toBe(200)
   const emptySteps = empty.body.onboarding.steps as any[]
-  expect(emptySteps.map((step: any) => [step.key, step.complete])).toEqual([
-    ['workspace', true],
-    ['github_app', false],
-    ['repository', false],
-    ['action_credential', false],
-    ['nvidia_key', false],
-    ['workflow', false],
-    ['first_review', false],
+  expect(emptySteps.map((step: any) => [step.key, step.status, step.complete])).toEqual([
+    ['github_app', 'not_started', false],
+    ['select_repository', 'not_started', false],
+    ['action_credential', 'not_started', false],
+    ['actions_secrets', 'not_started', false],
+    ['workflow', 'not_started', false],
+    ['first_pull_request', 'not_started', false],
   ])
-  expect(empty.body.onboarding.completedSteps).toBe(1)
-  expect(empty.body.onboarding.trackedSteps).toBe(7)
+  expect(empty.body.onboarding.completedSteps).toBe(0)
+  expect(empty.body.onboarding.trackedSteps).toBe(6)
   expect(empty.body.onboarding.allComplete).toBe(false)
   expect(empty.body.onboarding.nextStepKey).toBe('github_app')
-  expect(emptySteps[1].evidence).toContain('No active GitHub App installation')
-  expect(emptySteps[4].evidence).toContain('Not confirmed')
-  expect(emptySteps[5].evidence).toContain('No workflow run')
+  expect(emptySteps[0].evidence).toContain('No active GitHub App installation')
+  expect(emptySteps[0].issue).toContain('Install the DiffGuard GitHub App')
+  expect(emptySteps[0].actionHref).toContain(`/api/v1/workspaces/${aliceWorkspace}/github/install/start`)
+  expect(emptySteps[3].userConfirmedOnly).toBe(true)
+  expect(emptySteps[4].evidence).toContain('No workflow run')
+  expect(empty.body.onboarding.repositoriesEmptyReason).toBe('no_installation')
 
   const outsider = await request(env, `/api/v1/workspaces/${aliceWorkspace}/onboarding`, { cookie: bob.cookie })
   expect(outsider.response.status).toBe(404)
 
-  // Install app + connect repo.
+  // Install app + connect one repository.
   const repoId = await connectOrgRepository(env, alice, aliceWorkspace)
   const afterRepo = await request(env, `/api/v1/workspaces/${aliceWorkspace}/onboarding`, { cookie: alice.cookie })
   let steps = afterRepo.body.onboarding.steps as any[]
-  expect(steps.find((s) => s.key === 'github_app').complete).toBe(true)
-  expect(steps.find((s) => s.key === 'repository').complete).toBe(true)
-  expect(steps.find((s) => s.key === 'action_credential').complete).toBe(false)
-  expect(afterRepo.body.onboarding.completedSteps).toBe(3)
+  expect(steps.find((s) => s.key === 'github_app')).toMatchObject({ status: 'completed', complete: true })
+  expect(steps.find((s) => s.key === 'select_repository')).toMatchObject({ status: 'completed', complete: true })
+  expect(steps.find((s) => s.key === 'action_credential')).toMatchObject({ status: 'in_progress', complete: false })
+  expect(afterRepo.body.onboarding.completedSteps).toBe(2)
+  expect(afterRepo.body.onboarding.nextStepKey).toBe('action_credential')
+  expect(afterRepo.body.onboarding.selectedRepository.id).toBe(repoId)
+  expect(afterRepo.body.onboarding.repositories.map((repo: any) => [repo.name, repo.selected])).toEqual([
+    ['api', true],
+    ['web', false],
+  ])
 
   const credential = await createActionCredential(env, alice, aliceWorkspace, repoId)
   ;(env as any).__testActionCredential = credential
   const afterCredential = await request(env, `/api/v1/workspaces/${aliceWorkspace}/onboarding`, { cookie: alice.cookie })
   steps = afterCredential.body.onboarding.steps as any[]
-  expect(steps.find((s) => s.key === 'action_credential').complete).toBe(true)
-  expect(steps.find((s) => s.key === 'nvidia_key').complete).toBe(false)
-  expect(steps.find((s) => s.key === 'workflow').complete).toBe(false)
+  expect(steps.find((s) => s.key === 'action_credential').status).toBe('completed')
+  expect(steps.find((s) => s.key === 'actions_secrets').status).toBe('in_progress')
+  expect(steps.find((s) => s.key === 'workflow').status).toBe('in_progress')
+  expect(afterCredential.body.onboarding.completedSteps).toBe(3)
+  expect(afterCredential.body.onboarding.nextStepKey).toBe('actions_secrets')
 
-  await request(env, `/api/v1/workspaces/${aliceWorkspace}/ai-providers/nvidia/confirm`, {
-    cookie: alice.cookie,
-    method: 'POST',
-    body: {},
+  // Secrets are user confirmed, never independently verified.
+  const confirmSecrets = await request(
+    env,
+    `/api/v1/workspaces/${aliceWorkspace}/onboarding/steps/actions_secrets/confirm`,
+    { cookie: alice.cookie, method: 'POST', body: { repositoryId: repoId } },
+  )
+  expect(confirmSecrets.response.status).toBe(200)
+  let confirmedSteps = confirmSecrets.body.onboarding.steps as any[]
+  const secretStep = confirmedSteps.find((s) => s.key === 'actions_secrets')
+  expect(secretStep.status).toBe('user_confirmed')
+  expect(secretStep.userConfirmedOnly).toBe(true)
+  expect(secretStep.evidence).toContain('not independently verified')
+  expect(secretStep.evidence).toContain('@alice')
+  expect(confirmSecrets.body.onboarding.completedSteps).toBe(4)
+  expect(confirmSecrets.body.onboarding.nextStepKey).toBe('workflow')
+  expect(confirmedSteps.find((s) => s.key === 'first_pull_request').status).toBe('not_started')
+
+  // Workflow confirmation is user confirmed until a real workflow run arrives.
+  const confirmWorkflow = await request(
+    env,
+    `/api/v1/workspaces/${aliceWorkspace}/onboarding/steps/workflow/confirm`,
+    { cookie: alice.cookie, method: 'POST', body: { repositoryId: repoId } },
+  )
+  expect(confirmWorkflow.response.status).toBe(200)
+  steps = confirmWorkflow.body.onboarding.steps as any[]
+  expect(steps.find((s) => s.key === 'workflow').status).toBe('user_confirmed')
+  expect(steps.find((s) => s.key === 'first_pull_request')).toMatchObject({
+    status: 'in_progress',
+    issueCode: 'waiting_for_pull_request',
   })
-  const afterKey = await request(env, `/api/v1/workspaces/${aliceWorkspace}/onboarding`, { cookie: alice.cookie })
-  const keyStep = (afterKey.body.onboarding.steps as any[]).find((s) => s.key === 'nvidia_key')
-  expect(keyStep.complete).toBe(true)
-  expect(keyStep.userConfirmedOnly).toBe(true)
-  expect(keyStep.evidence).toContain('not independently verified')
-  expect(afterKey.body.onboarding.completedSteps).toBe(5)
+  expect(confirmWorkflow.body.onboarding.completedSteps).toBe(5)
+  expect(confirmWorkflow.body.onboarding.nextStepKey).toBe('first_pull_request')
 
-  // Running report: workflow counted, first review still not complete.
+  // Running report: workflow run is real evidence, but the first review is not complete yet.
   const running = await sendActionResult(env, {
     body: reviewPayload(9500, 'running'),
     deliveryId: 'phase4-onboarding-running',
@@ -670,12 +701,18 @@ test('onboarding progress is derived from real records and never marks unverifie
   expect(running.status).toBe(200)
   const afterRunning = await request(env, `/api/v1/workspaces/${aliceWorkspace}/onboarding`, { cookie: alice.cookie })
   steps = afterRunning.body.onboarding.steps as any[]
-  expect(steps.find((s) => s.key === 'workflow').complete).toBe(true)
-  expect(steps.find((s) => s.key === 'first_review').complete).toBe(false)
-  expect(steps.find((s) => s.key === 'first_review').evidence).toContain('none completed yet')
-  expect(afterRunning.body.onboarding.completedSteps).toBe(6)
+  expect(steps.find((s) => s.key === 'workflow').status).toBe('completed')
+  expect(steps.find((s) => s.key === 'first_pull_request')).toMatchObject({
+    status: 'in_progress',
+    complete: false,
+    issueCode: 'review_pending',
+  })
+  expect(afterRunning.body.onboarding.completedSteps).toBe(5)
+  expect(afterRunning.body.onboarding.allComplete).toBe(false)
+  expect(afterRunning.body.onboarding.nextStepKey).toBe('first_pull_request')
+  expect(afterRunning.body.onboarding.firstReviewAvailable).toBe(true)
 
-  // Completed report: onboarding is complete with real evidence.
+  // Completed report marks the first review complete with real evidence.
   const completed = await sendActionResult(env, {
     body: reviewPayload(9500, 'completed'),
     deliveryId: 'phase4-onboarding-completed',
@@ -683,13 +720,21 @@ test('onboarding progress is derived from real records and never marks unverifie
   expect(completed.status).toBe(200)
   const done = await request(env, `/api/v1/workspaces/${aliceWorkspace}/onboarding`, { cookie: alice.cookie })
   expect(done.body.onboarding.allComplete).toBe(true)
-  expect(done.body.onboarding.completedSteps).toBe(7)
+  expect(done.body.onboarding.completedSteps).toBe(6)
   expect(done.body.onboarding.nextStepKey).toBeNull()
-  expect((done.body.onboarding.steps as any[]).find((s) => s.key === 'first_review').evidence).toContain(
-    '1 completed review',
+  expect((done.body.onboarding.steps as any[]).find((s) => s.key === 'first_pull_request').evidence).toContain(
+    '1 review result received',
   )
+  expect(done.body.onboarding.firstReview.review.state).toBe('completed')
+  expect(done.body.onboarding.firstReview.links.pullRequest).toBe('https://github.com/acme-org/api/pull/42')
 
-  // A failed review alone is not a completed first review.
+  // Progress persists across repeated reads.
+  const repeated = await request(env, `/api/v1/workspaces/${aliceWorkspace}/onboarding`, { cookie: alice.cookie })
+  expect(repeated.body.onboarding.completedSteps).toBe(6)
+  expect(repeated.body.onboarding.allComplete).toBe(true)
+
+  // A failed review still records a real report. The unverified secrets step
+  // must stay incomplete until a workspace member confirms it.
   const fresh = await setup()
   const freshRepo = await connectOrgRepository(fresh.env, fresh.alice, fresh.aliceWorkspace)
   const freshCredential = await createActionCredential(fresh.env, fresh.alice, fresh.aliceWorkspace, freshRepo)
@@ -702,10 +747,26 @@ test('onboarding progress is derived from real records and never marks unverifie
   const freshState = await request(fresh.env, `/api/v1/workspaces/${fresh.aliceWorkspace}/onboarding`, {
     cookie: fresh.alice.cookie,
   })
-  const freshReview = (freshState.body.onboarding.steps as any[]).find((s) => s.key === 'first_review')
-  expect(freshReview.complete).toBe(false)
-  expect(freshReview.evidence).toContain('failed review')
+  const freshSteps = freshState.body.onboarding.steps as any[]
+  expect(freshSteps.find((s) => s.key === 'first_pull_request').status).toBe('completed')
+  const freshSecrets = freshSteps.find((s) => s.key === 'actions_secrets')
+  expect(freshSecrets.complete).toBe(false)
+  expect(freshSecrets.evidence).toContain('Not confirmed')
   expect(freshState.body.onboarding.allComplete).toBe(false)
+
+  await request(fresh.env, `/api/v1/workspaces/${fresh.aliceWorkspace}/onboarding/steps/actions_secrets/confirm`, {
+    cookie: fresh.alice.cookie,
+    method: 'POST',
+    body: { repositoryId: freshRepo },
+  })
+  const freshConfirmed = await request(fresh.env, `/api/v1/workspaces/${fresh.aliceWorkspace}/onboarding`, {
+    cookie: fresh.alice.cookie,
+  })
+  expect(freshConfirmed.body.onboarding.allComplete).toBe(true)
+  const freshSecretStep = (freshConfirmed.body.onboarding.steps as any[]).find((s) => s.key === 'actions_secrets')
+  expect(freshSecretStep.status).toBe('user_confirmed')
+  expect(freshSecretStep.userConfirmedOnly).toBe(true)
+  expect(freshSecretStep.evidence).toContain('not independently verified')
 })
 
 // --- 5. Repository setup states distinguish the four states -----------------
@@ -727,6 +788,7 @@ test('repository setup states distinguish connection, credential, workflow run a
   })
   expect(repo.links).toEqual({
     github: 'https://github.com/acme-org/api',
+    pulls: 'https://github.com/acme-org/api/pulls',
     actions: 'https://github.com/acme-org/api/actions',
     settings: 'https://github.com/acme-org/api/settings',
     workflowSecrets: 'https://github.com/acme-org/api/settings/secrets/actions',

@@ -21,6 +21,12 @@ export type Env = {
   // Shared secret for the AI Code Reviewer GitHub Action ingestion route.
   // Used as the HMAC key and never sent to the browser.
   ACTION_RESULT_TOKEN?: string
+  // Cloudflare Workers native Rate Limiting bindings (approximate, per-PoP).
+  RL_WEBHOOK_INVALID?: RateLimit
+  RL_ACTION_ABUSE?: RateLimit
+  RL_ACTION_VERIFIED?: RateLimit
+  RL_INVITE_TOKEN?: RateLimit
+  RL_SENSITIVE_MUTATION?: RateLimit
 }
 
 export type SessionUser = {

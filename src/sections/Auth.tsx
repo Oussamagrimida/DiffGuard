@@ -1,17 +1,16 @@
-import { motion } from 'motion/react'
-import { AlertTriangle, Check, ShieldCheck } from 'lucide-react'
+import { motion, useReducedMotion } from 'motion/react'
+import { Check, ShieldCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import { Aurora } from '../components/Aurora'
 import { Button } from '../components/Button'
 import { Container } from '../components/Container'
 import { Logo } from '../components/Logo'
+import { Banner } from '../components/ui/Banner'
 import { auth } from '../content'
+import { DURATION, EASE_STANDARD } from '../lib/motion'
 import { useSession } from '../lib/session'
 
 export type AuthMode = 'signup' | 'signin'
-
-const ease = [0.22, 1, 0.36, 1] as const
 
 function GitHubIcon() {
   return (
@@ -55,12 +54,15 @@ export function Auth({ mode }: { mode: AuthMode }) {
   }
 
   const busy = checking || redirecting
+  const prefersReduced = useReducedMotion()
 
   return (
     <div className="relative isolate flex min-h-dvh flex-col overflow-hidden">
-      <Aurora intensity={0.9} />
-      <div aria-hidden className="grid-lines absolute inset-x-0 top-0 h-[720px]" />
-      <div aria-hidden className="noise pointer-events-none absolute inset-0" />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 h-[520px] bg-[radial-gradient(45%_50%_at_50%_0%,rgb(255_122_69/0.12),transparent)]"
+      />
+      <div aria-hidden className="grid-lines absolute inset-x-0 top-0 h-[620px]" />
 
       <header className="relative">
         <Container className="flex h-20 items-center">
@@ -68,14 +70,14 @@ export function Auth({ mode }: { mode: AuthMode }) {
         </Container>
       </header>
 
-      <main className="relative flex flex-1 items-start justify-center px-5 pb-20 pt-4 sm:items-center sm:pt-0">
+      <main className="relative flex flex-1 items-center justify-center px-5 pb-20 pt-4 sm:pt-0">
         <motion.div
-          initial={{ opacity: 0, y: 18 }}
+          initial={prefersReduced ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7, ease }}
+          transition={{ duration: DURATION.reveal, ease: EASE_STANDARD }}
           className="w-full max-w-[440px]"
         >
-          <div className="depth relative rounded-card bg-surface p-7 shadow-glow [--depth-edge:rgb(255_236_224/0.14)] sm:p-9">
+          <div className="rounded-[20px] border border-line-strong bg-panel p-7 shadow-[var(--shadow-dialog)] sm:p-9">
             <div className="text-center">
               <h1 className="text-balance text-[28px] font-semibold leading-[1.1] tracking-[-0.025em] sm:text-[32px]">
                 {copy.title}
@@ -84,36 +86,25 @@ export function Auth({ mode }: { mode: AuthMode }) {
             </div>
 
             <Button
-              variant="secondary"
+              variant="primary"
               size="lg"
               onClick={continueWithGithub}
-              disabled={busy}
+              loading={busy}
+              loadingLabel={redirecting ? auth.github.busy : auth.github.checking}
               className="mt-7 w-full [&_svg]:size-4.5"
             >
-              {redirecting ? (
-                auth.github.busy
-              ) : checking ? (
-                auth.github.checking
-              ) : (
-                <>
-                  <GitHubIcon />
-                  {auth.github.label}
-                </>
-              )}
+              <GitHubIcon />
+              {auth.github.label}
             </Button>
 
-            {error && (
-              <p
-                role="alert"
-                className="mt-3 flex items-start gap-2 rounded-control bg-accent-3/10 px-3.5 py-2.5 text-[13px] leading-snug text-accent-3"
-              >
-                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+            {error ? (
+              <Banner tone="danger" className="mt-4">
                 {error}
-              </p>
-            )}
+              </Banner>
+            ) : null}
 
-            <p className="mt-5 flex items-start gap-2 rounded-control bg-white/[0.03] px-3.5 py-3 text-[13px] leading-relaxed text-muted">
-              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-ok" />
+            <p className="mt-5 flex items-start gap-2.5 rounded-[12px] border border-border-subtle bg-inset px-3.5 py-3 text-[13px] leading-relaxed text-muted">
+              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden />
               {auth.permissionsNote}
             </p>
 
@@ -124,12 +115,12 @@ export function Auth({ mode }: { mode: AuthMode }) {
               </a>
             </p>
 
-            {checking && (
+            {checking ? (
               <p className="mt-4 flex items-center justify-center gap-2 text-[12px] text-faint">
-                <Check className="size-3.5" />
+                <Check className="size-3.5" aria-hidden />
                 {auth.github.checking}
               </p>
-            )}
+            ) : null}
           </div>
 
           <p className="mt-5 text-center text-[12px] leading-relaxed text-faint">{auth.terms}</p>

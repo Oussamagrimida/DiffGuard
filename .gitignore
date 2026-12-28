@@ -12,3 +12,6 @@ dist
 .cloud-attachments/
 .freebuff/
 /freebuff-sites-build/
+# Local database backups and exports
+/*.sql
+/local-backups/

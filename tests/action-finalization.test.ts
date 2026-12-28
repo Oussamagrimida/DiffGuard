@@ -9,6 +9,7 @@ import {
   createTestDb,
   mockGithubApp,
   sendActionResult,
+  sendAutofixResult,
   sendSetup,
   sendWebhook,
   signIn,
@@ -544,4 +545,73 @@ test('stale queued or running reviews are reconciled with a clear explanation', 
   expect(overview.body.recentReviews.find((review: any) => review.id === oldId2)).toMatchObject({
     status: 'failed',
   })
+})
+
+test('stale running Auto-Fix attempts are reconciled with ISO completed_at and stale_no_result failure_reason', async () => {
+  const { env, session, workspaceId } = await setupWorkspace()
+  const sqlite = sqliteOf(env)
+
+  const started = await sendActionResult(env, { body: runningPayload(9704, 51), deliveryId: 'stale-autofix-start' })
+  expect(started.status).toBe(200)
+  const reviewId = (await started.json()).reviewId as string
+
+  const autofixRunning = await sendAutofixResult(env, {
+    deliveryId: 'stale-autofix-running',
+    body: {
+      version: 1,
+      repository: { fullName: 'acme-org/api', id: 1001 },
+      pullRequest: { number: 51, headSha: 'a'.repeat(40) },
+      workflowRun: { id: 9704 },
+      autofix: {
+        enabled: true,
+        status: 'running',
+        maxAttempts: 3,
+        eligibleCount: 1,
+        excludedCount: 0,
+        exclusionReasons: {},
+        eligibleFindings: [
+          {
+            key: 'finding-0123456789abcdef',
+            path: 'src/app.ts',
+            line: 10,
+            category: 'security',
+            severity: 'high',
+            confidence: 0.9,
+          },
+        ],
+        excludedFindings: [],
+        attempts: [
+          {
+            attemptNumber: 1,
+            status: 'running',
+            findingKeys: ['finding-0123456789abcdef'],
+            changedFiles: [],
+          },
+        ],
+      },
+    },
+  })
+  expect(autofixRunning.status).toBe(200)
+
+  const oldTime = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()
+  sqlite.prepare('UPDATE review_autofixes SET updated_at = ? WHERE review_id = ?').run(oldTime, reviewId)
+  sqlite.prepare('UPDATE fix_attempts SET created_at = ? WHERE review_id = ?').run(oldTime, reviewId)
+
+  const list = await getJson(env, `/api/v1/workspaces/${workspaceId}/reviews`, session)
+  expect(list.response.status).toBe(200)
+
+  const autofixRow = sqlite
+    .query('SELECT status, failure_reason, completed_at FROM review_autofixes WHERE review_id = ?')
+    .get(reviewId) as any
+  expect(autofixRow.status).toBe('failed')
+  expect(autofixRow.failure_reason).toContain('stale_no_result:')
+  expect(autofixRow.completed_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/)
+
+  const attemptRow = sqlite
+    .query('SELECT state, status, completed_at, failure_reason FROM fix_attempts WHERE review_id = ?')
+    .get(reviewId) as any
+  expect(attemptRow.state).toBe('failed')
+  expect(attemptRow.status).toBe('failed')
+  expect(attemptRow.completed_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/)
+  expect(attemptRow.failure_reason).toContain('stale_no_result:')
 })

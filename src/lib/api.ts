@@ -23,7 +23,7 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
     },
   })
   const body = (await response.json().catch(() => null)) as (T & { error?: string }) | null
-  if (!response.ok) throw new ApiError(body?.error ?? 'Something went wrong.', response.status)
+  if (!response.ok) throw new ApiError(body?.error ?? `Request failed with HTTP ${response.status}.`, response.status)
   return body as T
 }
 

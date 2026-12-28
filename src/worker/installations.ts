@@ -25,6 +25,9 @@ export const INSTALL_STATE_TTL_SECONDS = 60 * 10
 
 export type InstallationStatus = 'active' | 'suspended' | 'removed'
 export type RepositoryStatus = 'active' | 'disconnected' | 'removed'
+export type GithubAccess = 'granted' | 'removed'
+export type ConnectionState = 'connected' | 'disconnected'
+export type SyncState = 'idle' | 'synced' | 'failed'
 
 export type InstallationRow = {
   id: string
@@ -37,6 +40,9 @@ export type InstallationRow = {
   repository_selection: string | null
   last_synced_at: string | null
   suspended_at: string | null
+  sync_state: SyncState | null
+  sync_error: string | null
+  workspace_linked: number
   created_at: string
   updated_at: string
 }
@@ -51,8 +57,17 @@ export type RepositoryRow = {
   default_branch: string | null
   private: number
   status: RepositoryStatus
+  github_access: GithubAccess | null
+  connection_state: ConnectionState | null
+  github_removed_at: string | null
   autofix_enabled: number
   created_at: string
+}
+
+// Legacy repositories.status stays in sync as a derived value.
+export function deriveRepositoryStatus(access: GithubAccess, connection: ConnectionState): RepositoryStatus {
+  if (access === 'removed') return 'removed'
+  return connection === 'disconnected' ? 'disconnected' : 'active'
 }
 
 export type SyncSummary = {
@@ -89,11 +104,16 @@ export type ApiRepository = {
   defaultBranch: string | null
   private: boolean
   status: RepositoryStatus
+  githubAccess: GithubAccess
+  connectionState: ConnectionState
+  available: boolean
+  githubRemovedAt: string | null
   autofixEnabled: boolean
   actionCredential: ActionCredentialMetadata | null
   setup: RepositorySetupState
   links: {
     github: string
+    pulls: string
     actions: string
     settings: string
     workflowSecrets: string
@@ -104,14 +124,20 @@ export type ApiInstallation = {
   id: string
   installationId: number
   status: InstallationStatus
+  workspaceLinked: boolean
   accountLogin: string | null
   accountType: string | null
   repositorySelection: string | null
   lastSyncedAt: string | null
   suspendedAt: string | null
+  syncState: SyncState
+  syncError: string | null
   createdAt: string
   updatedAt: string
   repositories: ApiRepository[]
+  // Repositories that are still in this workspace's history but are not
+  // connected: disconnected in DiffGuard or removed from GitHub App access.
+  inactiveRepositories: ApiRepository[]
 }
 
 export function installBindingCookieOptions(url: string) {
@@ -136,6 +162,14 @@ export function mapRepository(
   const fullName = `${row.owner}/${row.name}`
   const workflowRunCount = counts?.workflowRunCount ?? 0
   const reviewCount = counts?.reviewCount ?? 0
+  const githubAccess: GithubAccess = row.github_access === 'removed' || row.status === 'removed' ? 'removed' : 'granted'
+  const connectionState: ConnectionState =
+    row.connection_state === 'disconnected' || row.connection_state === 'connected'
+      ? row.connection_state
+      : row.status === 'disconnected' || row.status === 'removed'
+        ? 'disconnected'
+        : 'connected'
+  const status = deriveRepositoryStatus(githubAccess, connectionState)
   return {
     id: row.id,
     githubId: row.github_id,
@@ -143,11 +177,15 @@ export function mapRepository(
     name: row.name,
     defaultBranch: row.default_branch,
     private: row.private === 1,
-    status: row.status,
+    status,
+    githubAccess,
+    connectionState,
+    available: githubAccess === 'granted',
+    githubRemovedAt: row.github_removed_at ?? null,
     autofixEnabled: row.autofix_enabled === 1,
     actionCredential,
     setup: {
-      connected: row.status === 'active',
+      connected: status === 'active',
       credentialConfigured: actionCredential !== null,
       workflowConfigured: workflowRunCount > 0,
       firstReviewReceived: reviewCount > 0,
@@ -157,6 +195,7 @@ export function mapRepository(
     },
     links: {
       github: `https://github.com/${fullName}`,
+      pulls: `https://github.com/${fullName}/pulls`,
       actions: `https://github.com/${fullName}/actions`,
       settings: `https://github.com/${fullName}/settings`,
       workflowSecrets: `https://github.com/${fullName}/settings/secrets/actions`,
@@ -217,6 +256,7 @@ export async function createInstallState(
   workspaceId: string,
   userId: string,
   bindingToken: string,
+  returnTo: 'repositories' | 'onboarding' = 'repositories',
 ): Promise<string> {
   const state = randomToken(32)
   const stateHash = await sha256Hex(state)
@@ -227,9 +267,9 @@ export async function createInstallState(
     db.prepare('DELETE FROM github_install_states WHERE expires_at <= ?').bind(now.toISOString()),
     db
       .prepare(
-        'INSERT INTO github_install_states (state_hash, browser_hash, workspace_id, user_id, expires_at) VALUES (?, ?, ?, ?, ?)',
+        'INSERT INTO github_install_states (state_hash, browser_hash, workspace_id, user_id, expires_at, return_to) VALUES (?, ?, ?, ?, ?, ?)',
       )
-      .bind(stateHash, browserHash, workspaceId, userId, expiresAt),
+      .bind(stateHash, browserHash, workspaceId, userId, expiresAt, returnTo),
   ])
   return state
 }
@@ -238,12 +278,12 @@ export async function consumeInstallState(
   db: D1Database,
   state: string,
   bindingToken: string,
-): Promise<{ workspaceId: string; userId: string } | null> {
+): Promise<{ workspaceId: string; userId: string; returnTo: 'repositories' | 'onboarding' } | null> {
   if (!state) return null
   const stateHash = await sha256Hex(state)
   const row = await db
     .prepare(
-      'SELECT state_hash, browser_hash, workspace_id, user_id, expires_at FROM github_install_states WHERE state_hash = ?',
+      'SELECT state_hash, browser_hash, workspace_id, user_id, expires_at, return_to FROM github_install_states WHERE state_hash = ?',
     )
     .bind(stateHash)
     .first<{
@@ -252,6 +292,7 @@ export async function consumeInstallState(
       workspace_id: string
       user_id: string
       expires_at: string
+      return_to: string | null
     }>()
   // Single use: remove the state on first presentation, valid or not.
   await db.prepare('DELETE FROM github_install_states WHERE state_hash = ?').bind(stateHash).run()
@@ -259,7 +300,11 @@ export async function consumeInstallState(
   if (row.expires_at <= new Date().toISOString()) return null
   const browserHash = await sha256Hex(bindingToken)
   if (!timingSafeEqual(row.browser_hash, browserHash)) return null
-  return { workspaceId: row.workspace_id, userId: row.user_id }
+  return {
+    workspaceId: row.workspace_id,
+    userId: row.user_id,
+    returnTo: row.return_to === 'onboarding' ? 'onboarding' : 'repositories',
+  }
 }
 
 async function getInstallationById(db: D1Database, id: string): Promise<InstallationRow | null> {
@@ -349,21 +394,35 @@ export async function syncInstallation(env: Env, installation: InstallationRow):
       continue
     }
     if (existing) {
-      const nextStatus: RepositoryStatus = existing.status === 'disconnected' ? 'disconnected' : 'active'
+      // GitHub access and the workspace connection are separate. A sync never
+      // reconnects a repository the user disconnected in DiffGuard. Missing
+      // metadata values never overwrite existing stored values.
+      const connection: ConnectionState =
+        existing.connection_state === 'disconnected' ||
+        (!existing.connection_state &&
+          (existing.status === 'disconnected' || existing.status === 'removed'))
+          ? 'disconnected'
+          : 'connected'
+      const nextStatus = deriveRepositoryStatus('granted', connection)
       statements.push(
         db
           .prepare(
-            'UPDATE repositories SET owner = ?, name = ?, default_branch = ?, private = ?, status = ? WHERE id = ?',
+            `UPDATE repositories
+             SET owner = ?, name = ?, default_branch = COALESCE(?, default_branch), private = ?,
+                 github_access = 'granted', github_removed_at = NULL,
+                 connection_state = ?, status = ?
+             WHERE id = ?`,
           )
-          .bind(repo.owner, repo.name, repo.defaultBranch, repo.private ? 1 : 0, nextStatus, existing.id),
+          .bind(repo.owner, repo.name, repo.defaultBranch, repo.private ? 1 : 0, connection, nextStatus, existing.id),
       )
     } else {
       statements.push(
         db
           .prepare(
             `INSERT INTO repositories
-               (id, workspace_id, installation_id, github_id, owner, name, default_branch, private, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')
+               (id, workspace_id, installation_id, github_id, owner, name, default_branch, private,
+                github_access, connection_state, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'granted', 'connected', 'active')
              ON CONFLICT(github_id) DO NOTHING`,
           )
           .bind(
@@ -380,16 +439,30 @@ export async function syncInstallation(env: Env, installation: InstallationRow):
     }
   }
 
+  const now = new Date().toISOString()
   for (const row of ownRows.results ?? []) {
-    if (!seen.has(row.github_id) && row.status !== 'removed') {
-      statements.push(db.prepare("UPDATE repositories SET status = 'removed' WHERE id = ?").bind(row.id))
+    if (!seen.has(row.github_id) && row.github_access !== 'removed' && row.status !== 'removed') {
+      // Removed from GitHub App access. The workspace connection preference is
+      // kept so a later explicit connect is required after GitHub re-adds it.
+      statements.push(
+        db
+          .prepare(
+            `UPDATE repositories
+             SET github_access = 'removed', github_removed_at = ?, status = 'removed'
+             WHERE id = ?`,
+          )
+          .bind(now, row.id),
+      )
     }
   }
 
-  const now = new Date().toISOString()
   statements.push(
     db
-      .prepare('UPDATE github_installations SET last_synced_at = ?, updated_at = ? WHERE id = ?')
+      .prepare(
+        `UPDATE github_installations
+         SET last_synced_at = ?, sync_state = 'synced', sync_error = NULL, updated_at = ?
+         WHERE id = ?`,
+      )
       .bind(now, now, installation.id),
   )
   await runStatements(db, statements)
@@ -443,10 +516,12 @@ export async function associateInstallation(
   const accountType = remote.account?.type ?? null
 
   if (existing) {
+    // Re-linking an installation to the same workspace is explicit: it sets
+    // workspace_linked back to 1 and refreshes GitHub metadata.
     await db
       .prepare(
         `UPDATE github_installations
-         SET status = ?, account_id = ?, account_login = ?, account_type = ?,
+         SET status = ?, workspace_linked = 1, account_id = ?, account_login = ?, account_type = ?,
              repository_selection = ?, suspended_at = ?, updated_at = ?
          WHERE id = ?`,
       )
@@ -465,9 +540,9 @@ export async function associateInstallation(
     await db
       .prepare(
         `INSERT INTO github_installations
-           (id, workspace_id, installation_id, status, account_id, account_login, account_type,
+           (id, workspace_id, installation_id, status, workspace_linked, sync_state, account_id, account_login, account_type,
             repository_selection, suspended_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, 1, 'idle', ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         rowId,
@@ -493,8 +568,45 @@ export async function associateInstallation(
     const refreshed = await getInstallationById(db, rowId)
     return { ok: true, installation: refreshed ?? saved, sync }
   } catch {
+    await setInstallationSyncFailed(db, rowId, 'Repository synchronization failed. Sync again from Repositories.')
     return { ok: false, code: 'sync_failed', installation: saved }
   }
+}
+
+// Record a sanitized synchronization error. No GitHub response body or secret
+// is stored.
+export async function setInstallationSyncFailed(db: D1Database, installationRowId: string, message: string): Promise<void> {
+  const now = new Date().toISOString()
+  await db
+    .prepare("UPDATE github_installations SET sync_state = 'failed', sync_error = ?, updated_at = ? WHERE id = ?")
+    .bind(message.slice(0, 300), now, installationRowId)
+    .run()
+}
+
+// Mark an installation and its repositories unavailable after GitHub reports
+// that it no longer exists. Workspace connection preferences stay in D1.
+export async function markInstallationUnavailable(
+  db: D1Database,
+  workspaceId: string,
+  installationRowId: string,
+): Promise<void> {
+  const now = new Date().toISOString()
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE github_installations
+         SET status = 'removed', sync_state = 'failed', sync_error = ?, updated_at = ?
+         WHERE id = ? AND workspace_id = ?`,
+      )
+      .bind('GitHub no longer has this installation.', now, installationRowId, workspaceId),
+    db
+      .prepare(
+        `UPDATE repositories
+         SET github_access = 'removed', github_removed_at = COALESCE(github_removed_at, ?), status = 'removed'
+         WHERE installation_id = ? AND workspace_id = ? AND status <> 'removed'`,
+      )
+      .bind(now, installationRowId, workspaceId),
+  ])
 }
 
 // Returns the installations that are still linked to the workspace. Removed
@@ -510,7 +622,7 @@ export async function listWorkspaceInstallations(
   const installations = await db
     .prepare(
       `SELECT * FROM github_installations
-       WHERE workspace_id = ? AND status <> 'removed'
+       WHERE workspace_id = ? AND workspace_linked = 1 AND status <> 'removed'
        ORDER BY created_at ASC, installation_id ASC`,
     )
     .bind(workspaceId)
@@ -524,25 +636,30 @@ export async function listWorkspaceInstallations(
     const repos = await db
       .prepare(
         `SELECT * FROM repositories
-         WHERE workspace_id = ? AND installation_id = ? AND status = 'active'
+         WHERE workspace_id = ? AND installation_id = ?
          ORDER BY owner, name`,
       )
       .bind(workspaceId, row.id)
       .all<RepositoryRow>()
+    const all = repos.results ?? []
+    const map = (repo: RepositoryRow) =>
+      mapRepository(repo, credentials.get(repo.id) ?? null, activityCounts.get(repo.id) ?? null)
     result.push({
       id: row.id,
       installationId: row.installation_id,
       status: row.status,
+      workspaceLinked: row.workspace_linked === 1,
       accountLogin: row.account_login,
       accountType: row.account_type,
       repositorySelection: row.repository_selection,
       lastSyncedAt: row.last_synced_at,
       suspendedAt: row.suspended_at,
+      syncState: row.sync_state ?? (row.last_synced_at ? 'synced' : 'idle'),
+      syncError: row.sync_error ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
-      repositories: (repos.results ?? []).map((repo) =>
-        mapRepository(repo, credentials.get(repo.id) ?? null, activityCounts.get(repo.id) ?? null),
-      ),
+      repositories: all.filter((repo) => repo.status === 'active').map(map),
+      inactiveRepositories: all.filter((repo) => repo.status !== 'active').map(map),
     })
   }
   return result
@@ -553,31 +670,46 @@ export async function changeRepositoryConnection(
   params: { workspaceId: string; repositoryId: string; action: 'connect' | 'disconnect' },
 ): Promise<
   | { ok: true; repository: ApiRepository }
-  | { ok: false; code: 'not_found' | 'installation_removed' | 'installation_inactive' | 'not_selected' }
+  | {
+      ok: false
+      code: 'not_found' | 'installation_removed' | 'installation_unlinked' | 'installation_inactive' | 'not_selected'
+    }
 > {
   const db = env.DB
   const row = await db
     .prepare(
-      `SELECT r.*, i.status AS installation_status
+      `SELECT r.*, i.status AS installation_status, i.workspace_linked AS installation_workspace_linked
        FROM repositories r
        JOIN github_installations i ON i.id = r.installation_id
        WHERE r.id = ? AND r.workspace_id = ?`,
     )
     .bind(params.repositoryId, params.workspaceId)
-    .first<RepositoryRow & { installation_status: InstallationStatus }>()
+    .first<
+      RepositoryRow & { installation_status: InstallationStatus; installation_workspace_linked: number }
+    >()
   if (!row) return { ok: false, code: 'not_found' }
   if (row.installation_status === 'removed') return { ok: false, code: 'installation_removed' }
-  if (row.status === 'removed') return { ok: false, code: 'not_selected' }
+  if (row.installation_workspace_linked !== 1) return { ok: false, code: 'installation_unlinked' }
 
+  const access: GithubAccess = row.github_access === 'removed' || row.status === 'removed' ? 'removed' : 'granted'
   if (params.action === 'connect') {
     if (row.installation_status !== 'active') return { ok: false, code: 'installation_inactive' }
-    if (row.status !== 'active') {
-      await db.prepare("UPDATE repositories SET status = 'active' WHERE id = ?").bind(row.id).run()
+    // Reconnecting is always an explicit action and requires GitHub access.
+    if (access !== 'granted') return { ok: false, code: 'not_selected' }
+    if (row.connection_state !== 'connected' || row.status !== 'active') {
+      await db
+        .prepare("UPDATE repositories SET connection_state = 'connected', status = 'active' WHERE id = ?")
+        .bind(row.id)
+        .run()
     }
   } else {
     if (row.installation_status !== 'active') return { ok: false, code: 'installation_inactive' }
-    if (row.status !== 'disconnected') {
-      await db.prepare("UPDATE repositories SET status = 'disconnected' WHERE id = ?").bind(row.id).run()
+    if (row.connection_state !== 'disconnected') {
+      const nextStatus = deriveRepositoryStatus(access, 'disconnected')
+      await db
+        .prepare("UPDATE repositories SET connection_state = 'disconnected', status = ? WHERE id = ?")
+        .bind(nextStatus, row.id)
+        .run()
     }
   }
   const refreshed = await db.prepare('SELECT * FROM repositories WHERE id = ?').bind(row.id).first<RepositoryRow>()
@@ -586,9 +718,9 @@ export async function changeRepositoryConnection(
 }
 
 // Disconnect the GitHub App installation from this workspace only. The GitHub
-// App stays installed in GitHub until the user uninstalls it there. Rows are
-// kept in D1 (status 'removed') so review and verification history is never
-// deleted by a disconnect.
+// App stays installed in GitHub and keeps its GitHub access state. Only the
+// workspace link changes, so the installation can be linked again explicitly.
+// Rows and history are kept in D1.
 export async function disconnectInstallation(
   env: Env,
   params: { workspaceId: string; installationId: string },
@@ -596,20 +728,14 @@ export async function disconnectInstallation(
   const db = env.DB
   const row = await getWorkspaceInstallationRow(db, params.workspaceId, params.installationId)
   if (!row) return { ok: false, code: 'not_found' }
-  if (row.status === 'removed') return { ok: true }
+  if (row.workspace_linked !== 1) return { ok: true }
   const now = new Date().toISOString()
-  await db.batch([
-    db
-      .prepare(
-        "UPDATE github_installations SET status = 'removed', updated_at = ? WHERE id = ? AND workspace_id = ?",
-      )
-      .bind(now, row.id, params.workspaceId),
-    db
-      .prepare(
-        "UPDATE repositories SET status = 'removed' WHERE installation_id = ? AND workspace_id = ? AND status <> 'removed'",
-      )
-      .bind(row.id, params.workspaceId),
-  ])
+  await db
+    .prepare(
+      'UPDATE github_installations SET workspace_linked = 0, updated_at = ? WHERE id = ? AND workspace_id = ?',
+    )
+    .bind(now, row.id, params.workspaceId)
+    .run()
   return { ok: true }
 }
 
@@ -762,11 +888,17 @@ export async function handleInstallationEvent(db: D1Database, payload: unknown):
   if (action === 'deleted') {
     await db.batch([
       db
-        .prepare("UPDATE github_installations SET status = 'removed', updated_at = ? WHERE id = ?")
-        .bind(now, existing.id),
+        .prepare(
+          "UPDATE github_installations SET status = 'removed', sync_state = 'failed', sync_error = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind('The installation was removed in GitHub.', now, existing.id),
       db
-        .prepare("UPDATE repositories SET status = 'removed' WHERE installation_id = ? AND status <> 'removed'")
-        .bind(existing.id),
+        .prepare(
+          `UPDATE repositories
+           SET github_access = 'removed', github_removed_at = COALESCE(github_removed_at, ?), status = 'removed'
+           WHERE installation_id = ? AND status <> 'removed'`,
+        )
+        .bind(now, existing.id),
     ])
   }
 }
@@ -801,26 +933,35 @@ export async function handleInstallationRepositoriesEvent(db: D1Database, payloa
         continue
       }
       if (row) {
-        // Keep a repository the user disconnected in DiffGuard disconnected.
-        // The webhook payload often omits default_branch, so keep the stored
-        // value when the new value is missing.
-        const nextStatus: RepositoryStatus = row.status === 'disconnected' ? 'disconnected' : 'active'
+        // GitHub access is separate from the workspace connection. A
+        // repository the user disconnected stays disconnected; a repository
+        // removed from GitHub access requires an explicit reconnect.
+        const connection: ConnectionState =
+          row.connection_state === 'disconnected' ||
+          (!row.connection_state &&
+            (row.status === 'disconnected' || row.status === 'removed'))
+            ? 'disconnected'
+            : 'connected'
+        const nextStatus = deriveRepositoryStatus('granted', connection)
         statements.push(
           db
             .prepare(
               `UPDATE repositories
-               SET owner = ?, name = ?, default_branch = COALESCE(?, default_branch), private = ?, status = ?
+               SET owner = ?, name = ?, default_branch = COALESCE(?, default_branch), private = ?,
+                   github_access = 'granted', github_removed_at = NULL,
+                   connection_state = ?, status = ?
                WHERE id = ?`,
             )
-            .bind(repo.owner, repo.name, repo.defaultBranch, repo.private ? 1 : 0, nextStatus, row.id),
+            .bind(repo.owner, repo.name, repo.defaultBranch, repo.private ? 1 : 0, connection, nextStatus, row.id),
         )
       } else {
         statements.push(
           db
             .prepare(
               `INSERT INTO repositories
-                 (id, workspace_id, installation_id, github_id, owner, name, default_branch, private, status)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')
+                 (id, workspace_id, installation_id, github_id, owner, name, default_branch, private,
+                  github_access, connection_state, status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'granted', 'connected', 'active')
                ON CONFLICT(github_id) DO NOTHING`,
             )
             .bind(
@@ -841,9 +982,11 @@ export async function handleInstallationRepositoriesEvent(db: D1Database, payloa
       statements.push(
         db
           .prepare(
-            "UPDATE repositories SET status = 'removed' WHERE github_id = ? AND installation_id = ? AND workspace_id = ?",
+            `UPDATE repositories
+             SET github_access = 'removed', github_removed_at = ?, status = 'removed'
+             WHERE github_id = ? AND installation_id = ? AND workspace_id = ?`,
           )
-          .bind(repo.id, existing.id, existing.workspace_id),
+          .bind(now, repo.id, existing.id, existing.workspace_id),
       )
     }
   } else {
@@ -854,7 +997,8 @@ export async function handleInstallationRepositoriesEvent(db: D1Database, payloa
     db
       .prepare(
         `UPDATE github_installations
-         SET repository_selection = COALESCE(?, repository_selection), last_synced_at = ?, updated_at = ?
+         SET repository_selection = COALESCE(?, repository_selection), last_synced_at = ?,
+             sync_state = 'synced', sync_error = NULL, updated_at = ?
          WHERE id = ?`,
       )
       .bind(selection, now, now, existing.id),
