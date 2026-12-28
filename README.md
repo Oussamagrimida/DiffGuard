@@ -21,7 +21,7 @@
 
 <p align="center">
   <a href="https://diffguard.oussamagrimida1970.workers.dev">
-    <img src="assets/readme/overview.png" alt="DiffGuard Workspace Overview" width="840" />
+    <img src="assets/readme/overview.jpg" alt="DiffGuard Workspace Overview" width="840" />
   </a>
 </p>
 
@@ -112,12 +112,12 @@ Open a pull request (or trigger `workflow_dispatch`) and watch the results appea
 
 | Workspace Overview | Review Detail & Verification |
 |---|---|
-| [<img src="assets/readme/overview.png" alt="DiffGuard Overview" width="420" />](https://diffguard.oussamagrimida1970.workers.dev) | [<img src="assets/readme/review-detail.png" alt="DiffGuard Review Detail" width="420" />](https://diffguard.oussamagrimida1970.workers.dev) |
+| [<img src="assets/readme/overview.jpg" alt="DiffGuard Overview" width="420" />](https://diffguard.oussamagrimida1970.workers.dev) | [<img src="assets/readme/review-detail.jpg" alt="DiffGuard Review Detail" width="420" />](https://diffguard.oussamagrimida1970.workers.dev) |
 | Track connected repositories, review activity, findings by severity, and Auto-Fix outcomes. | Inspect findings, workflow links, Auto-Fix attempts, test results, and independent verification evidence. |
 
 | Guided Onboarding |
 |---|
-| [<img src="assets/readme/onboarding.png" alt="DiffGuard Guided Onboarding" width="640" />](https://diffguard.oussamagrimida1970.workers.dev) |
+| [<img src="assets/readme/onboarding.jpg" alt="DiffGuard Guided Onboarding" width="640" />](https://diffguard.oussamagrimida1970.workers.dev) |
 | Follow step-by-step setup backed by real workspace records and clear user-confirmed vs. verified states. |
 
 ---
